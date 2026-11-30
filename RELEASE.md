@@ -200,6 +200,9 @@ Secrets in `beta-release` and `official-release`: `MAVEN_GPG_PRIVATE_KEY`, `MAVE
 `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` (a Central Portal user token for the `org.xrpl` namespace).
 Optional repository secrets: `OWASP_TOKEN` (uploads the SBOM to Dependency-Track) and `SLACK_TOKEN` (review
 notifications). The repository needs a `security` label for the vulnerability issues.
+Enable **Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"**, which the pipeline
+needs to open the draft PR for stable releases. If it is off the release still goes ahead, but you have to open the PR from
+the release branch to `main` yourself.
 
 ## Manual Release (fallback)
 

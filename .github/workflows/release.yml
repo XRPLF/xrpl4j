@@ -32,6 +32,7 @@ jobs:
     outputs:
       package_version: ${{ steps.version.outputs.version }}
       is_beta_release: ${{ steps.version.outputs.is_beta }}
+      release_sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -78,16 +79,19 @@ jobs:
           if grep -R --exclude-dir=.git --exclude-dir=.github "artifactory.ops.ripple.com" .; then
             echo "❌ Internal Artifactory URL found" >&2; exit 1
           fi
+          # Pin the exact commit that was validated: every later job (CI, build, tag) uses this SHA, not the branch name,
+          # so a push to the release branch while the run waits for approvals cannot change what is tested or tagged.
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "is_beta=$IS_BETA" >> "$GITHUB_OUTPUT"
-          echo "Detected version: $VERSION (beta=$IS_BETA)"
+          echo "Detected version: $VERSION (beta=$IS_BETA) at $(git rev-parse HEAD)"
 
   ci-tests:
     name: CI build and tests (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
     needs: input-validate
     uses: ./.github/workflows/workflow.yml
     with:
-      git_ref: ${{ github.event.inputs.release_branch }}
+      git_ref: ${{ needs.input-validate.outputs.release_sha }}
       skip_codecov: true
       # Beta/rc releases skip live-network and non-Linux jobs, like xrpl-py/xrpl.js skip network tests for pre-releases
       skip_network_tests: ${{ needs.input-validate.outputs.is_beta_release == 'true' }}
@@ -114,10 +118,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-          ref: ${{ github.event.inputs.release_branch }}
+          ref: ${{ needs.input-validate.outputs.release_sha }}
       - name: Create draft PR from release branch to main (stable only)
         id: release_pr
         if: ${{ needs.input-validate.outputs.is_beta_release != 'true' }}
+        # Needs the repo setting "Allow GitHub Actions to create and approve pull requests". If it is off, the release
+        # still goes ahead and the PR has to be opened by hand (see RELEASE.md).
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -244,7 +251,9 @@ jobs:
         id: scan
         run: |
           SUMMARY="$(grep -E '^Total:' vuln-report.txt || true)"
-          if printf '%s' "$SUMMARY" | grep -Eq '^Total:\s*0\s*\(HIGH:\s*0,\s*CRITICAL:\s*0\)$' || [[ -z "$SUMMARY" ]]; then
+          # any "Total:" line that is not exactly zero means there are findings
+          NONZERO="$(printf '%s\n' "$SUMMARY" | grep -Ev '^Total:[[:space:]]*0[[:space:]]*\(HIGH:[[:space:]]*0,[[:space:]]*CRITICAL:[[:space:]]*0\)$' | grep -v '^$' || true)"
+          if [[ -z "$NONZERO" ]]; then
             echo "✅ No CRITICAL/HIGH vulnerabilities" | tee -a vuln-report.txt
             echo "found=false" >> "$GITHUB_OUTPUT"
           else
@@ -264,10 +273,12 @@ jobs:
         if: steps.scan.outputs.found == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
+          VULN_ART_URL: ${{ steps.vuln_art.outputs.art_url }}
         run: |
           gh issue create --label security \
             --title "🔒 Security vulnerabilities in xrpl4j@${PACKAGE_VERSION}" \
-            --body "CRITICAL/HIGH vulnerabilities detected for \`xrpl4j@${PACKAGE_VERSION}\` on \`${{ github.event.inputs.release_branch }}\`. Report: ${{ steps.vuln_art.outputs.art_url }}"
+            --body "CRITICAL/HIGH vulnerabilities detected for \`xrpl4j@${PACKAGE_VERSION}\` on \`${RELEASE_BRANCH}\`. Report: ${VULN_ART_URL}"
 
   ask_for_dev_team_review:
     name: Request dev team review
@@ -459,22 +470,6 @@ jobs:
           fi
       # This job signs and uploads files that were already built and attested; it never runs Maven,
       # so it needs neither a checkout nor a JDK (fewer downloads that can fail after the approvals).
-      - name: Import GPG signing key
-        env:
-          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          [[ -n "$MAVEN_GPG_PRIVATE_KEY" ]] || { echo "❌ MAVEN_GPG_PRIVATE_KEY is empty or missing" >&2; exit 1; }
-          mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
-          printf '%s' "$MAVEN_GPG_PRIVATE_KEY" | gpg --batch --import
-      - name: Prepare GnuPG for non-interactive signing (loopback pinentry)
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
-          echo "pinentry-mode loopback" >> ~/.gnupg/gpg.conf
-          echo "allow-loopback-pinentry" >> ~/.gnupg/gpg-agent.conf
-          gpgconf --kill gpg-agent || true
-          gpg --list-secret-keys --keyid-format long
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: maven-central-bundle
@@ -489,7 +484,7 @@ jobs:
           unzip -q dl/central-bundle.zip -d bundle
           n=0
           while IFS= read -r f; do
-            gh attestation verify "$f" --repo "$REPO" >/dev/null \
+            gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null \
               || { echo "❌ No valid build provenance for $f" >&2; exit 1; }
             n=$((n+1))
           done < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \))
@@ -510,6 +505,24 @@ jobs:
           /tmp/sigstore-venv/bin/sigstore sign "${files[@]}"
           /tmp/sigstore-venv/bin/sigstore verify github --cert-identity "$CERT_IDENTITY" --repository "$REPO" "${files[@]}"
           echo "✅ ${#files[@]} files signed with Sigstore by $CERT_IDENTITY"
+      # The GPG key is imported only now, after the Sigstore tooling (installed from PyPI) has finished, so that
+      # code never runs while the signing key is on the runner.
+      - name: Import GPG signing key
+        env:
+          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$MAVEN_GPG_PRIVATE_KEY" ]] || { echo "❌ MAVEN_GPG_PRIVATE_KEY is empty or missing" >&2; exit 1; }
+          mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+          printf '%s' "$MAVEN_GPG_PRIVATE_KEY" | gpg --batch --import
+      - name: Prepare GnuPG for non-interactive signing (loopback pinentry)
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+          echo "pinentry-mode loopback" >> ~/.gnupg/gpg.conf
+          echo "allow-loopback-pinentry" >> ~/.gnupg/gpg-agent.conf
+          gpgconf --kill gpg-agent || true
+          gpg --list-secret-keys --keyid-format long
       - name: Sign artifacts and verify signatures
         env:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
@@ -574,8 +587,10 @@ jobs:
           echo "Deployment id: $ID"
           deadline=$((SECONDS+1500))
           while (( SECONDS < deadline )); do
-            RESP="$(curl -fsS -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID")"
-            STATE="$(jq -r '.deploymentState' <<< "$RESP")"
+            # The upload above cannot be undone, so one failed status request must not fail the job: keep polling.
+            RESP="$(curl -fsS -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID" || true)"
+            STATE=""
+            if [[ -n "$RESP" ]]; then STATE="$(jq -r '.deploymentState // empty' <<< "$RESP" 2>/dev/null || true)"; fi
             echo "state=$STATE"
             case "$STATE" in
               PUBLISHED) echo "✅ Published to Maven Central (it can take a while to appear on repo1.maven.org)"; exit 0;;
@@ -609,7 +624,7 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ env.PACKAGE_VERSION }}
-          target_commitish: ${{ github.event.inputs.release_branch }}
+          target_commitish: ${{ needs.input-validate.outputs.release_sha }}
           generate_release_notes: true
           prerelease: ${{ env.IS_BETA_RELEASE == 'true' }}
           make_latest: ${{ env.IS_BETA_RELEASE != 'true' }}
@@ -617,6 +632,8 @@ jobs:
             dist/**
             sbom/**
       - name: Notify Slack success
+        # The release is already published at this point; a Slack error must not make the run look failed.
+        continue-on-error: true
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
         run: |

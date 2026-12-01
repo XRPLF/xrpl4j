@@ -34,7 +34,7 @@ jobs:
       is_beta_release: ${{ steps.version.outputs.is_beta }}
       release_sha: ${{ steps.version.outputs.sha }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           ref: ${{ github.event.inputs.release_branch }}
@@ -115,7 +115,7 @@ jobs:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
       OWASP_TOKEN: ${{ secrets.OWASP_TOKEN }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           ref: ${{ needs.input-validate.outputs.release_sha }}
@@ -210,11 +210,11 @@ jobs:
           (cd bundle && zip -qr ../dl/central-bundle.zip .)
           echo "--- bundle contents:"; (cd bundle && find . -type f | sort)
           [[ -n "$(ls dist)" ]] || { echo "❌ no artifacts collected" >&2; exit 1; }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: maven-distributions
           path: dist/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: maven-central-bundle
           path: dl/central-bundle.zip
@@ -226,7 +226,7 @@ jobs:
         run: mvn -B org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom -Dcyclonedx.skipNotDeployed=false -DoutputFormat=json -DoutputName=sbom
       - name: Collect SBOM
         run: cp target/sbom.json sbom.json && test -s sbom.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: sbom
           path: sbom.json
@@ -239,7 +239,7 @@ jobs:
             -F "projectVersion=${PACKAGE_VERSION}" -F "bom=@sbom.json" \
             https://owasp-dt-api.prod.ripplex.io/api/v1/bom
       - name: Scan SBOM with Trivy
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: sbom
           scan-ref: sbom.json
@@ -262,7 +262,7 @@ jobs:
           cat vuln-report.txt
       - name: Upload vulnerability report
         id: upload_vuln
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: vulnerability-report
           path: vuln-report.txt
@@ -470,7 +470,7 @@ jobs:
           fi
       # This job signs and uploads files that were already built and attested; it never runs Maven,
       # so it needs neither a checkout nor a JDK (fewer downloads that can fail after the approvals).
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: maven-central-bundle
           path: dl/
@@ -612,16 +612,16 @@ jobs:
       IS_BETA_RELEASE: ${{ needs.input-validate.outputs.is_beta_release }}
       SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: maven-distributions
           path: dist/
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: sbom
           path: sbom/
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
         with:
           tag_name: v${{ env.PACKAGE_VERSION }}
           target_commitish: ${{ needs.input-validate.outputs.release_sha }}

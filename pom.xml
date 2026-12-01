@@ -294,7 +294,7 @@
     <feign.version>13.12</feign.version>
     <slf4j.version>2.0.7</slf4j.version>
     <junit-jupiter.version>5.10.1</junit-jupiter.version>
-    <guava.version>33.7.1-jre</guava.version>
+    <guava.version>33.7.2-jre</guava.version>
     <immutables.version>2.12.1</immutables.version>
   </properties>
 

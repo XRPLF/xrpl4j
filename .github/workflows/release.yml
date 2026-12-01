@@ -586,19 +586,27 @@ jobs:
           [[ -n "$ID" ]] || { echo "❌ Central returned no deployment id" >&2; exit 1; }
           echo "Deployment id: $ID"
           deadline=$((SECONDS+1500))
+          LAST_STATE=""
           while (( SECONDS < deadline )); do
             # The upload above cannot be undone, so one failed status request must not fail the job: keep polling.
             RESP="$(curl -fsS -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID" || true)"
             STATE=""
             if [[ -n "$RESP" ]]; then STATE="$(jq -r '.deploymentState // empty' <<< "$RESP" 2>/dev/null || true)"; fi
             echo "state=$STATE"
+            if [[ -n "$STATE" ]]; then LAST_STATE="$STATE"; fi
             case "$STATE" in
               PUBLISHED) echo "✅ Published to Maven Central (it can take a while to appear on repo1.maven.org)"; exit 0;;
               FAILED) echo "❌ Central validation failed:" >&2; jq . <<< "$RESP" >&2; exit 1;;
             esac
             sleep 10
           done
-          echo "❌ Timed out waiting for Central validation" >&2; exit 1
+          # PUBLISHING means Central has already validated the bundle and is syncing it; the release is accepted, and
+          # failing here would skip the tag and GitHub release for a version that is (or is about to be) live.
+          if [[ "$LAST_STATE" == "PUBLISHING" ]]; then
+            echo "::warning::Central still reports PUBLISHING after the wait; the bundle is validated and the release continues. Check central.sonatype.com for deployment $ID."
+            exit 0
+          fi
+          echo "❌ Timed out waiting for Central (last state: ${LAST_STATE:-unknown}); the deployment may need a manual check on central.sonatype.com (id $ID)" >&2; exit 1
 
   github-release:
     name: GitHub Release (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})

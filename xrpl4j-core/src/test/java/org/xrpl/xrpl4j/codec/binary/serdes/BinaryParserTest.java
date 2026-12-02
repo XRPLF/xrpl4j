@@ -187,6 +187,21 @@ class BinaryParserTest {
   }
 
   /**
+   * The serializer refuses a payload one byte longer than the largest length a three-byte VL prefix can carry, the
+   * same bound {@link BinaryParser} enforces on decode. Issue #872 tracks replacing this {@link Error} with an
+   * {@link IllegalArgumentException}; this assertion moves with that change.
+   */
+  @Test
+  void writeLengthEncodedRejectsLengthsAboveMax() {
+    BinarySerializer serializer = new BinarySerializer(UnsignedByteArray.empty());
+    BlobType tooLong = new BlobType(UnsignedByteArray.ofSize(MAX_THREE_BYTE_LENGTH + 1));
+
+    assertThatThrownBy(() -> serializer.writeLengthEncoded(tooLong))
+      .isInstanceOf(Error.class)
+      .hasMessage("Overflow error");
+  }
+
+  /**
    * End-to-end: a transaction whose MemoData needs a two- or three-byte VL prefix must survive
    * {@link XrplBinaryCodec#encode(String)} followed by {@link XrplBinaryCodec#decode(String)}.
    */

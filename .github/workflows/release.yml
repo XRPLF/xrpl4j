@@ -32,6 +32,7 @@ jobs:
     outputs:
       package_version: ${{ steps.version.outputs.version }}
       is_beta_release: ${{ steps.version.outputs.is_beta }}
+      skip_sec_review: ${{ steps.version.outputs.skip_sec_review }}
       release_sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -70,6 +71,10 @@ jobs:
           if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "❌ Stable version must be X.Y.Z (got '$VERSION'). Use an rc/alpha/beta suffix for pre-releases." >&2; exit 1
           fi
+          # The security team review is skipped only for a real prerelease (X.Y.Z-<suffix>). A version that merely
+          # contains rc/alpha/beta but is not of that form still goes through the full review.
+          SKIP_SEC_REVIEW=false
+          if [[ "$IS_BETA" == "true" && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then SKIP_SEC_REVIEW=true; fi
           if [[ "$IS_BETA" != "true" && ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
             echo "❌ Stable releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
           fi
@@ -84,7 +89,8 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "is_beta=$IS_BETA" >> "$GITHUB_OUTPUT"
-          echo "Detected version: $VERSION (beta=$IS_BETA) at $(git rev-parse HEAD)"
+          echo "skip_sec_review=$SKIP_SEC_REVIEW" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $VERSION (beta=$IS_BETA, skip_sec_review=$SKIP_SEC_REVIEW) at $(git rev-parse HEAD)"
 
   ci-tests:
     name: CI build and tests (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
@@ -291,7 +297,7 @@ jobs:
     env:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
       ENV_DEV_NAME: "first-review"
-      ENV_SEC_NAME: ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta-release' || 'official-release' }}
+      ENV_SEC_NAME: ${{ needs.input-validate.outputs.skip_sec_review == 'true' && 'beta-release' || 'official-release' }}
     steps:
       - name: Get reviewers
         id: get_reviewers
@@ -420,7 +426,8 @@ jobs:
   ask_for_sec_team_review:
     name: Request security team review
     needs: [input-validate, pre-release, first_review, ask_for_dev_team_review]
-    if: ${{ !cancelled() && needs.pre-release.result == 'success' && needs.first_review.result == 'success' }}
+    # Skipped for a prerelease (see skip_sec_review), which needs the dev team approval alone.
+    if: ${{ !cancelled() && needs.input-validate.outputs.skip_sec_review != 'true' && needs.pre-release.result == 'success' && needs.first_review.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Notify Slack
@@ -445,11 +452,20 @@ jobs:
   publish-to-maven-central:
     name: Publish to Maven Central (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
     needs: [input-validate, pre-release, first_review, ask_for_sec_team_review]
-    if: ${{ !cancelled() && needs.pre-release.result == 'success' && needs.first_review.result == 'success' && needs.ask_for_sec_team_review.result == 'success' }}
+    # Every release needs the dev team approval. It also needs the security team request to have gone out, unless
+    # that review is skipped for a prerelease.
+    if: >-
+      ${{ !cancelled() && needs.pre-release.result == 'success' && needs.first_review.result == 'success' &&
+        (needs.ask_for_sec_team_review.result == 'success' ||
+          (needs.input-validate.outputs.skip_sec_review == 'true' && needs.ask_for_sec_team_review.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      central_state: ${{ steps.central.outputs.state }}
+    # official-release requires the security team's approval. beta-release must have no required reviewers, so a
+    # prerelease publishes right after the dev team approval.
     environment:
-      name: ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta-release' || 'official-release' }}
+      name: ${{ needs.input-validate.outputs.skip_sec_review == 'true' && 'beta-release' || 'official-release' }}
       url: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
@@ -490,6 +506,21 @@ jobs:
           done < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \))
           [[ "$n" -gt 0 ]] || { echo "❌ bundle has no jars/poms" >&2; exit 1; }
           echo "✅ provenance verified for $n files"
+      # The approvals were given for the validated version; refuse to upload a bundle that holds anything else.
+      - name: Check the bundle holds only the validated version
+        env:
+          VERSION: ${{ needs.input-validate.outputs.package_version }}
+        run: |
+          set -euo pipefail
+          n=0
+          while IFS= read -r f; do
+            if [[ "$(basename "$(dirname "$f")")" != "$VERSION" || "$(basename "$f")" != *"-${VERSION}"* ]]; then
+              echo "❌ $f is not version ${VERSION}" >&2; exit 1
+            fi
+            n=$((n+1))
+          done < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \))
+          [[ "$n" -gt 0 ]] || { echo "❌ bundle has no jars/poms" >&2; exit 1; }
+          echo "✅ $n files, all version ${VERSION}"
       - name: Sign artifacts with Sigstore (keyless) and verify
         env:
           # e.g. https://github.com/XRPLF/xrpl4j/.github/workflows/release.yml@refs/heads/main
@@ -571,6 +602,7 @@ jobs:
           (cd bundle && zip -qr ../central-bundle-signed.zip .)
           ls -l central-bundle-signed.zip
       - name: Upload signed bundle to Maven Central (auto-publish after validation)
+        id: central
         if: ${{ !inputs.dry_run }}
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
@@ -595,7 +627,7 @@ jobs:
             echo "state=$STATE"
             if [[ -n "$STATE" ]]; then LAST_STATE="$STATE"; fi
             case "$STATE" in
-              PUBLISHED) echo "✅ Published to Maven Central (it can take a while to appear on repo1.maven.org)"; exit 0;;
+              PUBLISHED) echo "state=PUBLISHED" >> "$GITHUB_OUTPUT"; echo "✅ Published to Maven Central (it can take a while to appear on repo1.maven.org)"; exit 0;;
               FAILED) echo "❌ Central validation failed:" >&2; jq . <<< "$RESP" >&2; exit 1;;
             esac
             sleep 10
@@ -603,6 +635,7 @@ jobs:
           # PUBLISHING means Central has already validated the bundle and is syncing it; the release is accepted, and
           # failing here would skip the tag and GitHub release for a version that is (or is about to be) live.
           if [[ "$LAST_STATE" == "PUBLISHING" ]]; then
+            echo "state=PUBLISHING" >> "$GITHUB_OUTPUT"
             echo "::warning::Central still reports PUBLISHING after the wait; the bundle is validated and the release continues. Check central.sonatype.com for deployment $ID."
             exit 0
           fi
@@ -618,6 +651,7 @@ jobs:
     env:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
       IS_BETA_RELEASE: ${{ needs.input-validate.outputs.is_beta_release }}
+      CENTRAL_STATE: ${{ needs.publish-to-maven-central.outputs.central_state }}
       SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -645,7 +679,12 @@ jobs:
         env:
           SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
         run: |
-          MSG="xrpl4j ${PACKAGE_VERSION} has been successfully released and published to Maven Central. Release URL: https://github.com/${{ github.repository }}/releases/tag/v${PACKAGE_VERSION}"
+          RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/v${PACKAGE_VERSION}"
+          if [[ "$CENTRAL_STATE" == "PUBLISHED" ]]; then
+            MSG="xrpl4j ${PACKAGE_VERSION} has been successfully released and published to Maven Central. Release URL: ${RELEASE_URL}"
+          else
+            MSG="xrpl4j ${PACKAGE_VERSION} was accepted by Maven Central (deployment state: ${CENTRAL_STATE:-unknown}); publication is still pending, so check central.sonatype.com before announcing it. Release URL: ${RELEASE_URL}"
+          fi
           curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json; charset=utf-8" \

@@ -67,6 +67,11 @@ jobs:
           if [[ -z "$VERSION" || "$VERSION" == *SNAPSHOT* ]]; then
             echo "❌ pom version '$VERSION' is empty or a SNAPSHOT; set a release version on the release branch." >&2; exit 1
           fi
+          # The version is written to $GITHUB_OUTPUT below, so accept only X.Y.Z or X.Y.Z-<suffix>: no newline, space or
+          # other character can smuggle an extra output line (e.g. sha=...) into it.
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "❌ pom version must be X.Y.Z or X.Y.Z-<suffix> (letters, digits, '.' and '-' only)." >&2; exit 1
+          fi
           if [[ "$VERSION" =~ (rc|alpha|beta) ]]; then IS_BETA=true; else IS_BETA=false; fi
           if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "❌ Stable version must be X.Y.Z (got '$VERSION'). Use an rc/alpha/beta suffix for pre-releases." >&2; exit 1
@@ -320,7 +325,11 @@ jobs:
             env_json="$(curl -sSf \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/$REPO/environments/$env_name")" || true
+              "https://api.github.com/repos/$REPO/environments/$env_name")" || {
+              # A failed lookup must not read as "nobody is configured": say so in the message.
+              printf '%s' "(reviewer lookup failed; check the '$env_name' environment settings)"
+              return
+            }
 
             org="${REPO%%/*}"
 
@@ -459,7 +468,9 @@ jobs:
         (needs.ask_for_sec_team_review.result == 'success' ||
           (needs.input-validate.outputs.skip_sec_review == 'true' && needs.ask_for_sec_team_review.result == 'skipped')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The Central wait alone is up to 25 minutes, after the download, verification and signing steps; a shorter job
+    # timeout could kill the job after the (irreversible) upload.
+    timeout-minutes: 45
     outputs:
       central_state: ${{ steps.central.outputs.state }}
     # official-release requires the security team's approval. beta-release must have no required reviewers, so a

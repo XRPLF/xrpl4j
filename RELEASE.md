@@ -17,11 +17,15 @@ You commit the release version on a release branch, then start the workflow agai
 3. **Build, SBOM and scan**: builds the jars once, attests their build provenance, generates a CycloneDX SBOM and scans
    it for CRITICAL/HIGH vulnerabilities. A GitHub issue labelled `security` is opened if any are found. Stable releases
    also open a draft PR from the release branch to `main`.
-4. **Reviews**: a dev-team approval (`first-review` environment), then the approval in `beta-release` (pre-releases) or
-   `official-release` (stable releases) before anything is published.
-5. **Publish**: verifies the provenance of the built files, signs them with the release GPG key and with Sigstore,
-   uploads one bundle to Maven Central and waits until Central reports it as published (it is published automatically
-   after Central's validation; no click in the Central Portal is needed).
+4. **Reviews**: a dev-team approval (`first-review` environment). A stable release then also asks the security team
+   (`#ripplex-security`) to review and waits for the approval in `official-release`. A pre-release (`X.Y.Z-<suffix>`
+   with rc/alpha/beta) skips the security review: it publishes right after the dev-team approval, in the `beta-release`
+   environment, which must have no required reviewers.
+5. **Publish**: verifies the provenance of the built files and that the bundle holds only the validated version, signs
+   the files with the release GPG key and with Sigstore, uploads one bundle to Maven Central and waits for Central to
+   report it as published (it is published automatically after Central's validation; no click in the Central Portal is
+   needed). If Central still says `PUBLISHING` after 25 minutes the release continues, and the Slack message says that
+   publication is pending.
 6. **GitHub release**: creates the tag `v[version]` on the release branch with generated release notes, the jars and the
    SBOM attached. Pre-releases are marked as pre-release; stable releases are marked as latest.
 
@@ -193,8 +197,8 @@ Maintainers configure these in the GitHub repository settings.
 | Environment | Purpose |
 | --- | --- |
 | `first-review` | Required reviewers for the dev-team approval before publishing |
-| `beta-release` | Required reviewers and secrets for pre-releases |
-| `official-release` | Required reviewers and secrets for stable releases |
+| `beta-release` | Secrets for pre-releases. Must have **no** required reviewers: pre-releases skip the security review and need only the dev-team approval |
+| `official-release` | Required reviewers (security team) and secrets for stable releases |
 
 Secrets in `beta-release` and `official-release`: `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE`,
 `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` (a Central Portal user token for the `org.xrpl` namespace).

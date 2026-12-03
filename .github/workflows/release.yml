@@ -72,19 +72,22 @@ jobs:
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "❌ pom version must be X.Y.Z or X.Y.Z-<suffix> (letters, digits, '.' and '-' only)." >&2; exit 1
           fi
-          if [[ "$VERSION" =~ (rc|alpha|beta) ]]; then IS_BETA=true; else IS_BETA=false; fi
+          # A pre-release is X.Y.Z-rc, -alpha or -beta, optionally followed by numbers (rc1, rc.2, beta-3). The suffix must
+          # START with rc/alpha/beta: a version that only contains those letters (1.0.0-march, 1.0.0-search) is not one.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(rc|alpha|beta)([.-]?[0-9]+)*$ ]]; then IS_BETA=true; else IS_BETA=false; fi
           if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "❌ Stable version must be X.Y.Z (got '$VERSION'). Use an rc/alpha/beta suffix for pre-releases." >&2; exit 1
+            echo "❌ Version must be X.Y.Z (stable) or X.Y.Z-rc.N / -alpha.N / -beta.N (pre-release); got '$VERSION'." >&2; exit 1
           fi
-          # The security team review is skipped only for a real prerelease (X.Y.Z-<suffix>). A version that merely
-          # contains rc/alpha/beta but is not of that form still goes through the full review.
-          SKIP_SEC_REVIEW=false
-          if [[ "$IS_BETA" == "true" && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then SKIP_SEC_REVIEW=true; fi
+          # Pre-releases skip the security team review (the dev team approval is the only gate); stable releases never do.
+          SKIP_SEC_REVIEW="$IS_BETA"
           if [[ "$IS_BETA" != "true" && ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
             echo "❌ Stable releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
           fi
-          if gh api "repos/$REPO/git/ref/tags/v${VERSION}" >/dev/null 2>&1; then
+          # Only a 404 means the tag is free; any other API error must stop the run, not read as "no such tag".
+          if TAG_OUT="$(gh api "repos/$REPO/git/ref/tags/v${VERSION}" 2>&1)"; then
             echo "❌ Tag v${VERSION} already exists." >&2; exit 1
+          elif ! grep -q 'HTTP 404' <<< "$TAG_OUT"; then
+            echo "❌ Could not check whether tag v${VERSION} exists: $TAG_OUT" >&2; exit 1
           fi
           if grep -R --exclude-dir=.git --exclude-dir=.github "artifactory.ops.ripple.com" .; then
             echo "❌ Internal Artifactory URL found" >&2; exit 1
@@ -143,7 +146,8 @@ jobs:
         run: |
           set -euo pipefail
           OWNER="${REPO%%/*}"
-          EXISTING="$(gh api "/repos/$REPO/pulls?state=open&base=main&head=${OWNER}:${RELEASE_BRANCH}" --jq '.[0].html_url // empty')"
+          # -f encodes the branch name (it may contain characters such as # or &) as a query parameter
+          EXISTING="$(gh api --method GET "/repos/$REPO/pulls" -f state=open -f base=main -f "head=${OWNER}:${RELEASE_BRANCH}" --jq '.[0].html_url // empty')"
           if [[ -n "$EXISTING" ]]; then
             echo "ℹ️ PR already exists: $EXISTING"
             echo "pr_url=$EXISTING" >> "$GITHUB_OUTPUT"
@@ -157,6 +161,8 @@ jobs:
       # JDK 8 = the lowest version the pom targets (source/target 1.8), so the release jars cannot pick up newer JDK APIs.
       # The runner image has no JDK 8, so it is downloaded; that download occasionally fails ("gzip: stdin: not in gzip
       # format"), so try once more before failing the job.
+      # No Maven cache here on purpose: the files built in this job are attested and signed, so they are built from
+      # dependencies resolved from Central, not from a cache that other workflows can write.
       - name: Set up JDK 8
         id: java_first_try
         continue-on-error: true
@@ -164,24 +170,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '8'
-          cache: maven
       - name: Set up JDK 8 (retry)
         if: ${{ steps.java_first_try.outcome == 'failure' }}
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '8'
-          cache: maven
       # Build ONCE here: the files in this bundle are attested below and later published unchanged (only signed).
       # `install` does not run the Central publishing plugin (bound to `deploy`), so no Central credentials are needed here.
       # The xrpl4j-mpt-crypto module downloads its native libraries from a GitHub release during the build; that download
-      # occasionally times out, so try the build up to 3 times before failing the job.
+      # occasionally times out, and Maven Central answers 429 (Too Many Requests) when a runner is rate limited, which
+      # lasts minutes. So try the build up to 3 times, waiting 1 and then 3 minutes in between, before failing the job.
       - name: Build unsigned artifacts (no signing, no upload)
         run: |
+          waits=(60 180)
           for attempt in 1 2 3; do
             if mvn -B clean install -Prelease -DskipTests -Dgpg.skip=true; then exit 0; fi
             echo "::warning::Maven build failed (attempt $attempt of 3)"
-            [ "$attempt" -lt 3 ] && sleep 20
+            if [ "$attempt" -lt 3 ]; then sleep "${waits[$((attempt-1))]}"; fi
           done
           exit 1
       - name: Collect artifacts into a Maven Central bundle
@@ -495,8 +501,15 @@ jobs:
           if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "❌ Stable version must be X.Y.Z (got '$VERSION')." >&2; exit 1
           fi
-      # This job signs and uploads files that were already built and attested; it never runs Maven,
-      # so it needs neither a checkout nor a JDK (fewer downloads that can fail after the approvals).
+      # This job signs and uploads files that were already built and attested; it never runs Maven, so it needs no JDK
+      # (fewer downloads that can fail after the approvals). It checks out only the hash-locked requirements for
+      # sigstore, from the commit this workflow runs from (main), not from the release branch. This must come before
+      # the artifact download: a checkout into a non-empty directory can remove what is already there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/requirements
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: maven-central-bundle
@@ -511,7 +524,9 @@ jobs:
           unzip -q dl/central-bundle.zip -d bundle
           n=0
           while IFS= read -r f; do
-            gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null \
+            # the attestation must come from release.yml as run from main (the only ref the workflow accepts)
+            gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" \
+              --source-ref refs/heads/main >/dev/null \
               || { echo "❌ No valid build provenance for $f" >&2; exit 1; }
             n=$((n+1))
           done < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \))
@@ -539,8 +554,10 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # This job holds an OIDC token, so install only exact, hash-checked packages (no unpinned dependency can run).
+          python3 -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
           python3 -m venv /tmp/sigstore-venv
-          /tmp/sigstore-venv/bin/pip install -q sigstore==4.6.0
+          /tmp/sigstore-venv/bin/pip install -q --require-hashes -r .github/requirements/sigstore.txt
           mapfile -t files < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \) | sort)
           [[ "${#files[@]}" -gt 0 ]] || { echo "❌ nothing to sign" >&2; exit 1; }
           # writes <file>.sigstore.json next to each file; Central validates these on upload

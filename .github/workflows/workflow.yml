@@ -305,15 +305,7 @@ jobs:
         uses: docker/setup-qemu-action@v3
         with:
           platforms: amd64
-      - name: Set up Docker via Colima
-        if: matrix.setup_docker_via_colima
-        run: |
-          brew install colima docker
-          colima start --cpus 3 --memory 8
-          echo "DOCKER_HOST=unix://$HOME/.colima/default/docker.sock" >> "$GITHUB_ENV"
-          echo "TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock" >> "$GITHUB_ENV"
-      # Only the local-rippled rows pull an xrpld image, so only they need the registry login. This step must follow
-      # the Colima setup above, which is what provides the Docker daemon on the macOS Intel runner.
+      # Only the local-rippled rows pull an xrpld image, so only they need the registry login.
       - name: Log in to private registry
         if: matrix.network == 'local-rippled'
         uses: ./.github/actions/xrpld-login

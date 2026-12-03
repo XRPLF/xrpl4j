@@ -42,8 +42,10 @@ Actions tab instead.
   release branch from then on. The workflow reads the version from the release branch, never from `main`.
 - **Stable releases**: the version must be exactly `[major].[minor].[patch]` (for example `6.1.0`) and the branch name
   must start with `release-`, `release/`, `releases-` or `releases/` (for example `releases/v6.1`).
-- **Pre-releases**: a version that contains `rc`, `alpha` or `beta` (for example `7.0.0-rc.6`) is treated as a
-  pre-release. It can be released from any branch.
+- **Pre-releases**: the version must be `[major].[minor].[patch]-rc`, `-alpha` or `-beta`, optionally followed by
+  numbers (for example `7.0.0-rc.6`, `7.0.0-beta1`). The suffix must start with `rc`, `alpha` or `beta`; any other
+  version that is not `X.Y.Z` (for example `7.0.0rc1` or `7.0.0-march`) is rejected. A pre-release can be released from
+  any branch and skips the security team review: it publishes right after the dev-team approval.
 - The tag `v[version]` must not already exist, and the branch must not contain the internal Artifactory host name.
 
 ## Starting the workflow
@@ -199,6 +201,11 @@ Maintainers configure these in the GitHub repository settings.
 | `first-review` | Required reviewers for the dev-team approval before publishing |
 | `beta-release` | Secrets for pre-releases. Must have **no** required reviewers: pre-releases skip the security review and need only the dev-team approval |
 | `official-release` | Required reviewers (security team) and secrets for stable releases |
+
+**Restrict the deployment branches of all three environments to `main`** (Environment settings → Deployment branches
+and tags → Selected branches → `main`). The "dispatch from main" check is part of `release.yml` itself, so without this
+restriction anyone who can push a branch could run a modified copy of the workflow from it. This matters most for
+`beta-release`, which has no required reviewers and holds the publishing secrets.
 
 Secrets in `beta-release` and `official-release`: `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE`,
 `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` (a Central Portal user token for the `org.xrpl` namespace).

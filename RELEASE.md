@@ -202,8 +202,9 @@ Maintainers configure these in the GitHub repository settings.
 
 Secrets in `beta-release` and `official-release`: `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE`,
 `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` (a Central Portal user token for the `org.xrpl` namespace).
-Optional repository secrets: `OWASP_TOKEN` (uploads the SBOM to Dependency-Track) and `SLACK_TOKEN` (review
-notifications). The repository needs a `security` label for the vulnerability issues.
+Required repository secret: `SLACK_TOKEN`. The review requests and the success and failure messages go through Slack,
+and a release run fails at the review request without it. Optional repository secret: `OWASP_TOKEN` (uploads the SBOM
+to Dependency-Track). The repository needs a `security` label for the vulnerability issues.
 Enable **Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"**, which the pipeline
 needs to open the draft PR for stable releases. If it is off the release still goes ahead, but you have to open the PR from
 the release branch to `main` yourself.
@@ -217,7 +218,10 @@ pipeline for the same version.**
 You need a Central Portal user token for `org.xrpl` in `~/.m2/settings.xml` (server id `central`) and the release GPG
 key.
 
-1. Create the release branch and verify the tests as described above (steps 1-4 of the release type).
+1. Create the release branch as described above (the first steps of the release type). The check of the GitHub Actions
+   test results in that section cannot be done when Actions is unavailable, so run the tests locally instead:
+   `mvn clean install` runs the unit tests and the integration tests (the integration tests need Docker; see the build
+   instructions in the README). If the integration tests cannot run, say so in the release notes.
 2. Create a tag `v[version]` and push it to the remote.
    ```
    git tag v[version]
@@ -238,3 +242,7 @@ key.
 4. Approve the deployment on [Maven Central](https://central.sonatype.com/).
 5. Discard the local version change, bump the release branch to the next `-SNAPSHOT` version, then commit and push.
 6. Generate release notes on GitHub using the `v[version]` tag.
+7. For a stable release, merge the release branch into `main` so `main` contains the fixes made on it: open a PR from
+   the release branch to `main` and merge it as described in
+   [Merging a stable release into main](#merging-a-stable-release-into-main) (the pipeline opens this PR for you; a
+   manual release does not).

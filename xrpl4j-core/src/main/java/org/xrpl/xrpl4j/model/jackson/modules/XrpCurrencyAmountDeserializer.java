@@ -68,8 +68,21 @@ public class XrpCurrencyAmountDeserializer extends StdDeserializer<XrpCurrencyAm
 
   @Override
   public XrpCurrencyAmount deserialize(JsonParser jsonParser, DeserializationContext ctxt) throws IOException {
-    // Only strings and numbers can hold a drops amount. For anything else (booleans, objects, arrays),
-    // getValueAsString() would stringify the token (e.g. "true"), so report the token type instead.
+    return parseCurrentToken(jsonParser);
+  }
+
+  /**
+   * Parses the parser's current token as a drops amount. Only strings and numbers can hold a drops amount. For
+   * anything else (booleans, objects, arrays), {@link JsonParser#getValueAsString()} would stringify the token (e.g.
+   * {@code "true"}), so the token type is reported instead.
+   *
+   * @param jsonParser The parser, positioned on the value to read.
+   *
+   * @return An {@link XrpCurrencyAmount} parsed from the current token.
+   *
+   * @throws IOException If the current token is not a valid XRP drops amount.
+   */
+  static XrpCurrencyAmount parseCurrentToken(JsonParser jsonParser) throws IOException {
     JsonToken token = jsonParser.currentToken();
     boolean isScalarAmount = token == JsonToken.VALUE_STRING || (token != null && token.isNumeric());
     return parse(jsonParser, isScalarAmount ? jsonParser.getValueAsString() : null);

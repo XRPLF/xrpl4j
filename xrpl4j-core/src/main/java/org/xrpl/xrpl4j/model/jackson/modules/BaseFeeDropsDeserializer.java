@@ -94,7 +94,7 @@ public class BaseFeeDropsDeserializer extends StdDeserializer<XrpCurrencyAmount>
         );
       }
     } else {
-      return XrpCurrencyAmountDeserializer.parse(jsonParser, jsonParser.getValueAsString());
+      return XrpCurrencyAmountDeserializer.parseCurrentToken(jsonParser);
     }
   }
 }

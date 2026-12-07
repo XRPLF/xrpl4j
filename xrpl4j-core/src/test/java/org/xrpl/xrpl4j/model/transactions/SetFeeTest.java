@@ -291,7 +291,7 @@ public class SetFeeTest extends AbstractJsonTest {
       "\"ReserveIncrement\":5000000," +
       "\"ReserveBase\":20000000," +
       "\"ReferenceFeeUnits\":10," +
-      "\"BaseFee\":\"\uFF11\uFF10\"}";
+      "\"BaseFee\":\"" + (char) 0xFF11 + (char) 0xFF10 + "\"}";  // fullwidth "10"
 
     assertThatThrownBy(() -> objectMapper.readValue(json, Transaction.class))
       .isInstanceOf(MismatchedInputException.class)

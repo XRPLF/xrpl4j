@@ -192,7 +192,7 @@ class XrpCurrencyAmountDeserializerTest extends AbstractJsonTest {
     String longValue = Strings.repeat("1", 1000) + "x";
     assertThatThrownBy(() -> objectMapper.readValue("\"" + longValue + "\"", XrpCurrencyAmount.class))
       .isInstanceOf(MismatchedInputException.class)
-      .hasMessageContaining("\"" + Strings.repeat("1", 64) + "\u2026\" (1001 chars)")
+      .hasMessageContaining("\"" + Strings.repeat("1", 64) + "...\" (1001 chars)")
       .satisfies(e -> assertThat(e.getMessage()).doesNotContain(Strings.repeat("1", 65)));
   }
 

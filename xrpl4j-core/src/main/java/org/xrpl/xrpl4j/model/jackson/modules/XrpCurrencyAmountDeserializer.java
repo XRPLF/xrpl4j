@@ -156,6 +156,6 @@ public class XrpCurrencyAmountDeserializer extends StdDeserializer<XrpCurrencyAm
     if (value.length() <= MAX_ECHOED_LENGTH) {
       return "\"" + value + "\"";
     }
-    return "\"" + value.substring(0, MAX_ECHOED_LENGTH) + "\u2026\" (" + value.length() + " chars)";
+    return "\"" + value.substring(0, MAX_ECHOED_LENGTH) + "...\" (" + value.length() + " chars)";
   }
 }

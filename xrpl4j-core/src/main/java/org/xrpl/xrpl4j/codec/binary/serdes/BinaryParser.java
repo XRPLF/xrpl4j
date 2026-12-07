@@ -154,7 +154,8 @@ public class BinaryParser {
    *
    * @return The length of the variable length encoded bytes.
    *
-   * @throws IllegalArgumentException if a 3-byte prefix states a length above {@link #MAX_THREE_BYTE_LENGTH}.
+   * @throws IllegalArgumentException if the first byte is the reserved value {@code 0xFF}, or if a 3-byte prefix
+   *                                  states a length above {@link #MAX_THREE_BYTE_LENGTH}.
    */
   public int readVariableLengthLength() {
     int firstByte = this.readUInt8().intValue();
@@ -176,7 +177,7 @@ public class BinaryParser {
       }
       return length;
     }
-    throw new Error("Invalid variable length indicator");
+    throw new IllegalArgumentException("Invalid variable length indicator");
   }
 
   /**

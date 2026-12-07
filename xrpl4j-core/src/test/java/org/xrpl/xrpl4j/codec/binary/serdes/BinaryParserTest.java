@@ -95,7 +95,7 @@ class BinaryParserTest {
   @Test
   void readVariableLengthLengthRejectsReservedFirstByte() {
     assertThatThrownBy(() -> new BinaryParser("FF0000").readVariableLengthLength())
-      .isInstanceOf(Error.class)
+      .isInstanceOf(IllegalArgumentException.class)
       .hasMessageContaining("Invalid variable length indicator");
   }
 
@@ -186,19 +186,35 @@ class BinaryParserTest {
     assertRoundTrip(length);
   }
 
-  /**
-   * The serializer refuses a payload one byte longer than the largest length a three-byte VL prefix can carry, the
-   * same bound {@link BinaryParser} enforces on decode. Issue #872 tracks replacing this {@link Error} with an
-   * {@link IllegalArgumentException}; this assertion moves with that change.
-   */
   @Test
-  void writeLengthEncodedRejectsLengthsAboveMax() {
-    BinarySerializer serializer = new BinarySerializer(UnsignedByteArray.empty());
-    BlobType tooLong = new BlobType(UnsignedByteArray.ofSize(MAX_THREE_BYTE_LENGTH + 1));
+  void encodeVariableLengthRejectsLengthsAboveMaxThreeByteLength() {
+    UnsignedByteArray sink = UnsignedByteArray.empty();
+    BinarySerializer serializer = new BinarySerializer(sink);
+    BlobType oversized = new BlobType(UnsignedByteArray.of(new byte[MAX_THREE_BYTE_LENGTH + 1]));
+    assertThatThrownBy(() -> serializer.writeLengthEncoded(oversized))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("Overflow error");
+  }
 
-    assertThatThrownBy(() -> serializer.writeLengthEncoded(tooLong))
-      .isInstanceOf(Error.class)
-      .hasMessage("Overflow error");
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "73FF",     // SigningPubKey with a reserved VL first byte, top level
+    "F9EA7DFF"  // Memos > Memo > MemoData with a reserved VL first byte
+  })
+  void decodeSurfacesReservedFirstByteAsRuntimeException(String hex) {
+    assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode(hex))
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseInstanceOf(IllegalArgumentException.class)
+      .hasRootCauseMessage("Invalid variable length indicator");
+  }
+
+  @Test
+  void decodeSurfacesOversizeThreeByteLengthAsRuntimeException() {
+    // SigningPubKey whose 3-byte VL prefix (FED418) states 918,745 bytes, one above the maximum.
+    assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode("73FED418"))
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseInstanceOf(IllegalArgumentException.class)
+      .rootCause().hasMessageContaining("exceeds the maximum of 918744");
   }
 
   /**

@@ -76,9 +76,13 @@ public class PaymentJsonTests extends AbstractJsonTest {
   /**
    * Pins the serialized effect of the {@code @JsonInclude(NON_EMPTY)} declared on the collection accessors: an
    * explicitly empty {@code Paths}, {@code CredentialIDs}, {@code Memos} or {@code Signers} must be omitted from the
-   * JSON, since xrpld rejects an empty {@code Paths} with {@code temRIPPLE_EMPTY}, an empty {@code CredentialIDs}
-   * with {@code temMALFORMED}, and only skips signature checks in {@code simulate} when {@code Signers} is absent
-   * rather than empty. This test catches a switch to {@code ALWAYS}; {@link
+   * JSON rather than serialized as {@code []}. The reason differs by field. An empty {@code CredentialIDs} is rejected
+   * by xrpld with {@code temMALFORMED}. An empty {@code Paths} never reaches the transaction engine: xrpld cannot parse
+   * an empty PathSet from binary (it throws "empty path" while reading the transaction), so there is no valid wire
+   * form for it. A single-signed transaction that carries a {@code Signers} field, even an empty one, is invalid
+   * because it would be signed both ways, and {@code simulate} only skips signature checks when {@code Signers} is
+   * absent rather than empty. An empty {@code Memos} is tolerated by xrpld and is omitted for consistency. This test
+   * catches a switch to {@code ALWAYS}; {@link
    * org.xrpl.xrpl4j.model.transactions.TransactionCollectionInclusionTest} catches a removed or {@code USE_DEFAULTS}
    * annotation, which would otherwise be masked by the mapper-wide {@code NON_EMPTY} default.
    */

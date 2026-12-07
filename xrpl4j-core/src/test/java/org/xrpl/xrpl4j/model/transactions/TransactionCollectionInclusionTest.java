@@ -23,10 +23,12 @@ import java.util.Optional;
 /**
  * Guards against a collection-typed field being added to a {@link Transaction} type without an explicit decision
  * about how an empty value is serialized. xrpld treats empty arrays inconsistently: some must be omitted (an empty
- * {@code Paths} is rejected with {@code temRIPPLE_EMPTY}; an empty {@code Signers} fails multi-sign validation), while
- * others must be present (an empty {@code Permissions} on {@code DelegateSet} clears all permissions). Because the
- * choice also changes the canonical JSON that is signed, every such accessor must declare {@link JsonInclude}
- * explicitly, whether {@code NON_EMPTY} or {@code ALWAYS}, so that the decision is visible in review.
+ * {@code CredentialIDs} is rejected with {@code temMALFORMED}; an empty {@code Paths} has no valid binary form; a
+ * single-signed transaction carrying {@code Signers}, even an empty one, is invalid because it would be signed both
+ * ways), while others must be present (an empty {@code Permissions} on {@code DelegateSet} clears all permissions).
+ * Because the choice also changes the canonical JSON that is signed, every such accessor must declare
+ * {@link JsonInclude} explicitly, whether {@code NON_EMPTY} or {@code ALWAYS}, so that the decision is visible in
+ * review.
  */
 class TransactionCollectionInclusionTest {
 

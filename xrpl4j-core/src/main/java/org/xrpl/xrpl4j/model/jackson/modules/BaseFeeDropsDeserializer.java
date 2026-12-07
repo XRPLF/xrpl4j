@@ -71,8 +71,8 @@ public class BaseFeeDropsDeserializer extends StdDeserializer<XrpCurrencyAmount>
       if (!HEX_PATTERN.matcher(hex).matches()) {
         return ctxt.reportInputMismatch(
           XrpCurrencyAmount.class,
-          "SetFee BaseFee must be a hex string (e.g. \"000000000000000A\"), but was \"%s\".",
-          hex
+          "SetFee BaseFee must be a hex string (e.g. \"000000000000000A\"), but was %s.",
+          XrpCurrencyAmountDeserializer.quote(hex)
         );
       }
       try {

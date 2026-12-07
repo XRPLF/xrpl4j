@@ -177,6 +177,70 @@ class XrpCurrencyAmountDeserializerTest extends AbstractJsonTest {
       .hasMessageContaining("XRP drops amount must be a plain integer string");
   }
 
+  @Test
+  void reportsBooleanTokenByTypeNotValue() {
+    assertThatThrownBy(() -> objectMapper.readValue("true", XrpCurrencyAmount.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("but was VALUE_TRUE token");
+  }
+
+  @Test
+  void truncatesLongInputInErrorMessage() {
+    String longValue = "1".repeat(1000) + "x";
+    assertThatThrownBy(() -> objectMapper.readValue("\"" + longValue + "\"", XrpCurrencyAmount.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("\"" + "1".repeat(64) + "\u2026\" (1001 chars)")
+      .satisfies(e -> assertThat(e.getMessage()).doesNotContain("1".repeat(65)));
+  }
+
+  @Test
+  void truncatesLongOverMaxInputInErrorMessage() {
+    String longValue = "9".repeat(1000);
+    assertThatThrownBy(() -> objectMapper.readValue("\"" + longValue + "\"", XrpCurrencyAmount.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("exceeds the maximum")
+      .hasMessageContaining("(1000 chars)")
+      .satisfies(e -> assertThat(e.getMessage()).doesNotContain("9".repeat(65)));
+  }
+
+  @Test
+  void doesNotTruncateShortInputInErrorMessage() {
+    assertThatThrownBy(() -> objectMapper.readValue("\"" + "1".repeat(63) + "x\"", XrpCurrencyAmount.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("\"" + "1".repeat(63) + "x\"")
+      .satisfies(e -> assertThat(e.getMessage()).doesNotContain("chars)"));
+  }
+
+  @Test
+  void rejectsArrayAmountInPayment() {
+    assertThatThrownBy(() -> objectMapper.readValue(paymentJson("[]"), Payment.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("but was a JSON ARRAY value");
+  }
+
+  @Test
+  void rejectsEmptyObjectAmountInPayment() {
+    assertThatThrownBy(() -> objectMapper.readValue(paymentJson("{}"), Payment.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("missing required field \"currency\"");
+  }
+
+  @Test
+  void rejectsIssuedCurrencyAmountMissingIssuer() {
+    String amount = "{\"currency\":\"USD\",\"value\":\"1\"}";
+    assertThatThrownBy(() -> objectMapper.readValue(paymentJson(amount), Payment.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("missing required field \"issuer\"");
+  }
+
+  @Test
+  void rejectsMptAmountMissingValue() {
+    String amount = "{\"mpt_issuance_id\":\"000004C463C52827307480341125DA0577DEFC38405B0E3E\"}";
+    assertThatThrownBy(() -> objectMapper.readValue(paymentJson(amount), Payment.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("missing required field \"value\"");
+  }
+
   private static String paymentJson(String amountLiteral) {
     return "{" +
       "  \"Account\": \"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\"," +

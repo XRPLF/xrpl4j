@@ -63,17 +63,24 @@ public class CurrencyAmountDeserializer extends StdDeserializer<CurrencyAmount> 
     JsonNode node = jsonParser.getCodec().readTree(jsonParser);
 
     if (node.isContainerNode()) {
+      if (!node.isObject()) {
+        return deserializationContext.reportInputMismatch(
+          CurrencyAmount.class,
+          "CurrencyAmount must be an XRP drops string or an amount object, but was a JSON %s value.",
+          node.getNodeType()
+        );
+      }
       if (node.has("mpt_issuance_id")) {
         String mptIssuanceId = node.get("mpt_issuance_id").asText();
-        String value = node.get("value").asText();
+        String value = requiredText(deserializationContext, node, "value");
         return MptCurrencyAmount.builder()
           .mptIssuanceId(MpTokenIssuanceId.of(mptIssuanceId))
           .value(value)
           .build();
       } else {
-        String currency = node.get("currency").asText();
-        String value = node.get("value").asText();
-        String issuer = node.get("issuer").asText();
+        String currency = requiredText(deserializationContext, node, "currency");
+        String value = requiredText(deserializationContext, node, "value");
+        String issuer = requiredText(deserializationContext, node, "issuer");
 
         return IssuedCurrencyAmount.builder()
           .value(value)
@@ -95,5 +102,21 @@ public class CurrencyAmountDeserializer extends StdDeserializer<CurrencyAmount> 
         node.getNodeType()
       );
     }
+  }
+
+  private static String requiredText(
+    final DeserializationContext deserializationContext,
+    final JsonNode node,
+    final String fieldName
+  ) throws IOException {
+    JsonNode field = node.get(fieldName);
+    if (field == null || field.isNull()) {
+      return deserializationContext.reportInputMismatch(
+        CurrencyAmount.class,
+        "CurrencyAmount object is missing required field \"%s\".",
+        fieldName
+      );
+    }
+    return field.asText();
   }
 }

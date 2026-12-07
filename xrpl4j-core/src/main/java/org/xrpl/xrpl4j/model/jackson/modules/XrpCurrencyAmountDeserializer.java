@@ -21,6 +21,7 @@ package org.xrpl.xrpl4j.model.jackson.modules;
  */
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
@@ -67,7 +68,11 @@ public class XrpCurrencyAmountDeserializer extends StdDeserializer<XrpCurrencyAm
 
   @Override
   public XrpCurrencyAmount deserialize(JsonParser jsonParser, DeserializationContext ctxt) throws IOException {
-    return parse(jsonParser, jsonParser.getValueAsString());
+    // Only strings and numbers can hold a drops amount. For anything else (booleans, objects, arrays),
+    // getValueAsString() would stringify the token (e.g. "true"), so report the token type instead.
+    JsonToken token = jsonParser.currentToken();
+    boolean isScalarAmount = token == JsonToken.VALUE_STRING || (token != null && token.isNumeric());
+    return parse(jsonParser, isScalarAmount ? jsonParser.getValueAsString() : null);
   }
 
   /**
@@ -100,7 +105,7 @@ public class XrpCurrencyAmountDeserializer extends StdDeserializer<XrpCurrencyAm
         XrpCurrencyAmount.class,
         String.format(
           Locale.ROOT,
-          "XRP drops amount \"%s\" exceeds the maximum of %,d drops.", rawValue, CurrencyAmount.MAX_XRP_IN_DROPS
+          "XRP drops amount %s exceeds the maximum of %,d drops.", quote(rawValue), CurrencyAmount.MAX_XRP_IN_DROPS
         )
       );
     }
@@ -114,8 +119,30 @@ public class XrpCurrencyAmountDeserializer extends StdDeserializer<XrpCurrencyAm
       XrpCurrencyAmount.class,
       String.format(
         "XRP drops amount must be a plain integer string (e.g. \"1000000\"), but was %s.",
-        rawValue != null ? "\"" + rawValue + "\"" : jsonParser.currentToken() + " token"
+        rawValue != null ? quote(rawValue) : jsonParser.currentToken() + " token"
       )
     );
+  }
+
+  /**
+   * Longest slice of an offending input echoed back in an error message. A valid drops amount is at most 19 characters
+   * and a valid hex {@code BaseFee} at most 16, so this leaves room to show real typos while keeping a pathologically
+   * long input (Jackson allows strings of up to 20,000,000 characters by default) out of exception messages and logs.
+   */
+  private static final int MAX_ECHOED_LENGTH = 64;
+
+  /**
+   * Wraps {@code value} in double quotes for use in an error message, truncating it to {@value #MAX_ECHOED_LENGTH}
+   * characters and noting its full length if it is longer.
+   *
+   * @param value The raw input value.
+   *
+   * @return The quoted (and, if necessary, truncated) value.
+   */
+  static String quote(final String value) {
+    if (value.length() <= MAX_ECHOED_LENGTH) {
+      return "\"" + value + "\"";
+    }
+    return "\"" + value.substring(0, MAX_ECHOED_LENGTH) + "\u2026\" (" + value.length() + " chars)";
   }
 }

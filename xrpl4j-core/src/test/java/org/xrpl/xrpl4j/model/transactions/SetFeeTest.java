@@ -336,6 +336,43 @@ public class SetFeeTest extends AbstractJsonTest {
   }
 
   @Test
+  public void acceptsMaxBaseFeeHex() throws JsonProcessingException {
+    String json = "{" +
+      "\"Account\":\"rrrrrrrrrrrrrrrrrrrrrhoLvTp\"," +
+      "\"Fee\":\"12\"," +
+      "\"LedgerSequence\":67850752," +
+      "\"Sequence\":2470665," +
+      "\"SigningPubKey\":\"\"," +
+      "\"TransactionType\":\"SetFee\"," +
+      "\"ReserveIncrement\":5000000," +
+      "\"ReserveBase\":20000000," +
+      "\"ReferenceFeeUnits\":10," +
+      "\"BaseFee\":\"16345785D8A0000\"}";
+
+    SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
+    assertThat(setFee.baseFeeDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(UnsignedLong.valueOf("100000000000000000")));
+  }
+
+  @Test
+  public void rejectsBaseFeeHexOneAboveMaxDrops() {
+    String json = "{" +
+      "\"Account\":\"rrrrrrrrrrrrrrrrrrrrrhoLvTp\"," +
+      "\"Fee\":\"12\"," +
+      "\"LedgerSequence\":67850752," +
+      "\"Sequence\":2470665," +
+      "\"SigningPubKey\":\"\"," +
+      "\"TransactionType\":\"SetFee\"," +
+      "\"ReserveIncrement\":5000000," +
+      "\"ReserveBase\":20000000," +
+      "\"ReferenceFeeUnits\":10," +
+      "\"BaseFee\":\"16345785D8A0001\"}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(json, Transaction.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("SetFee BaseFee \"16345785D8A0001\" exceeds the maximum of 100,000,000,000,000,000 drops");
+  }
+
+  @Test
   public void rejectsUnquotedNumberBaseFee() {
     String json = "{" +
       "\"Account\":\"rrrrrrrrrrrrrrrrrrrrrhoLvTp\"," +

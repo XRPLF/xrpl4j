@@ -133,6 +133,63 @@ class XrpCurrencyAmountDeserializerTest extends AbstractJsonTest {
   }
 
   @Test
+  void acceptsMaxAmount() throws JsonProcessingException {
+    assertThat(objectMapper.readValue("\"100000000000000000\"", XrpCurrencyAmount.class))
+      .isEqualTo(XrpCurrencyAmount.ofDrops(UnsignedLong.valueOf("100000000000000000")));
+  }
+
+  @Test
+  void acceptsNegativeMaxAmount() throws JsonProcessingException {
+    assertThat(objectMapper.readValue("\"-100000000000000000\"", XrpCurrencyAmount.class))
+      .isEqualTo(XrpCurrencyAmount.ofDrops(UnsignedLong.valueOf("100000000000000000"), true));
+  }
+
+  @Test
+  void rejectsTrailingNewline() {
+    assertThatThrownBy(() -> objectMapper.readValue("\"1000000\\n\"", XrpCurrencyAmount.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("XRP drops amount must be a plain integer string");
+  }
+
+  @Test
+  void rejectsUnquotedIntegerAboveLongRangeInPayment() {
+    assertThatThrownBy(() -> objectMapper.readValue(paymentJson("99999999999999999999"), Payment.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("exceeds the maximum of 100,000,000,000,000,000 drops");
+  }
+
+  @Test
+  void acceptsNegativeUnquotedIntegerInPayment() throws JsonProcessingException {
+    Payment payment = objectMapper.readValue(paymentJson("-5"), Payment.class);
+    assertThat(payment.amount()).isEqualTo(XrpCurrencyAmount.ofDrops(UnsignedLong.valueOf(5), true));
+  }
+
+  @Test
+  void normalizesNegativeZeroInPayment() throws JsonProcessingException {
+    Payment payment = objectMapper.readValue(paymentJson("\"-0\""), Payment.class);
+    assertThat(payment.amount()).isEqualTo(XrpCurrencyAmount.ofDrops(0));
+  }
+
+  @Test
+  void rejectsBooleanAmountInPayment() {
+    assertThatThrownBy(() -> objectMapper.readValue(paymentJson("true"), Payment.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("XRP drops amount must be a plain integer string");
+  }
+
+  private static String paymentJson(String amountLiteral) {
+    return "{" +
+      "  \"Account\": \"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\"," +
+      "  \"Fee\": \"10\"," +
+      "  \"Sequence\": 1," +
+      "  \"TransactionType\": \"Payment\"," +
+      "  \"Destination\": \"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\"," +
+      "  \"Amount\": " + amountLiteral + "," +
+      "  \"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"" +
+      "}";
+  }
+
+  @Test
   void rejectsLongMinValue() {
     assertThatThrownBy(() -> objectMapper.readValue("\"-9223372036854775808\"", XrpCurrencyAmount.class))
       .isInstanceOf(MismatchedInputException.class)

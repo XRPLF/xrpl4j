@@ -25,10 +25,12 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
 import com.google.common.primitives.UnsignedLong;
+import org.xrpl.xrpl4j.model.transactions.CurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.SetFee;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.io.IOException;
+import java.util.regex.Pattern;
 
 /**
  * Custom Jackson deserializer for {@link XrpCurrencyAmount} instances found in {@link SetFee}.
@@ -41,6 +43,8 @@ import java.io.IOException;
  * @see "https://xrpl.org/resources/known-amendments/#xrpfees"
  */
 public class BaseFeeDropsDeserializer extends StdDeserializer<XrpCurrencyAmount> {
+
+  private static final Pattern HEX_PATTERN = Pattern.compile("[0-9A-Fa-f]{1,16}");
 
   /**
    * No-args constructor.
@@ -61,13 +65,24 @@ public class BaseFeeDropsDeserializer extends StdDeserializer<XrpCurrencyAmount>
           jsonParser.currentToken()
         );
       }
-      try {
-        return XrpCurrencyAmount.of(UnsignedLong.valueOf(jsonParser.getText(), 16));
-      } catch (NumberFormatException | IllegalStateException e) {
+      String hex = jsonParser.getText();
+      // Guava's UnsignedLong.valueOf(String, 16) uses Character.digit, which also accepts non-ASCII digits (e.g.
+      // fullwidth "１０"), so check the format explicitly. xrpld emits unpadded lowercase hex, so accept 1-16 digits.
+      if (!HEX_PATTERN.matcher(hex).matches()) {
         return ctxt.reportInputMismatch(
           XrpCurrencyAmount.class,
           "SetFee BaseFee must be a hex string (e.g. \"000000000000000A\"), but was \"%s\".",
-          jsonParser.getText()
+          hex
+        );
+      }
+      try {
+        return XrpCurrencyAmount.of(UnsignedLong.valueOf(hex, 16));
+      } catch (IllegalStateException e) {
+        // Valid hex, but larger than the maximum number of drops.
+        return ctxt.reportInputMismatch(
+          XrpCurrencyAmount.class,
+          "SetFee BaseFee \"%s\" exceeds the maximum of %,d drops.",
+          hex, CurrencyAmount.MAX_XRP_IN_DROPS
         );
       }
     } else {

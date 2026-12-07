@@ -23,6 +23,16 @@ Version 7.0.0 introduces several breaking changes:
    `Optional<String>`.
 5. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
    since rippled omits this field when it cannot compute a valid age.
+6. **`ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally** — the xrpld-specific `ZonedDateTime`
+   handling is now bound only to the xrpld date fields that need it.
+7. **`Batch.batchSigners()` validation now matches XLS-56 exactly.**
+8. **`NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed.**
+9. **`ObjectMapperFactory` no longer configures mapper-wide features** — behaviors now live on `Xrpl4jModule` and
+   on the xrpl4j types themselves.
+10. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
+    `MismatchedInputException` instead of being coerced.
+11. **`BinaryParser` and `BinarySerializer` throw `IllegalArgumentException`** instead of `Error` on a reserved VL first
+    byte and on encode overflow.
 
 ## Breaking Changes
 
@@ -460,15 +470,24 @@ behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `
 ### 10. XRP drops amounts now reject non-standard formats
 
 Deserializers for drops-denominated fields (`XrpCurrencyAmount`, scalar `CurrencyAmount` fields such as
-`Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`/`baseFee()`) previously relied on Jackson's lenient
+`Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`) previously relied on Jackson's lenient
 numeric coercion (`getValueAsLong()`, `TextNode.asLong()`), which silently accepted non-standard strings and
 coerced them into a drops value that may not match what a caller had already validated against the raw input.
 Strings such as `"1e6"`, `"1.0"`, `"+5"`, and `"0001000000"`, and float JSON tokens such as `1000000.0`, now throw
-`MismatchedInputException` instead of being parsed.
+`MismatchedInputException` instead of being parsed. This includes strings that were previously read as zero drops,
+such as `"abc"` and `""`. Boolean tokens on scalar `CurrencyAmount` fields (e.g. `"Amount": true`) are rejected too.
+Bare JSON integers (e.g. `"Amount": 10`) are still accepted and read the same as the equivalent string.
+
+The legacy pre-XRPFees `SetFee.BaseFee` field is a hex string. It now must be a string token of 1-16 ASCII hex digits
+whose value does not exceed the maximum number of drops; anything else (non-string tokens, non-ASCII digits,
+over-long or over-max values) throws `MismatchedInputException`.
+
+The `"unavailable"` literal is now accepted only for `delivered_amount`; on any other drops field it throws.
 
 This also changes `TransactionMetadata.deliveredAmount()` for the `"unavailable"` sentinel that xrpld reports for
 pre-2014 payments whose delivered amount cannot be determined: it now deserializes to `Optional.empty()` instead
-of `Optional.of(XrpCurrencyAmount.ofDrops(0))`.
+of `Optional.of(XrpCurrencyAmount.ofDrops(0))`. Because of this, an empty `deliveredAmount()` no longer implies that
+the transaction is not a payment: it can also mean the amount is unavailable.
 
 **Migration:**
 

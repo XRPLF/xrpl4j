@@ -39,8 +39,10 @@ public class CurrencyAmountDeserializer extends StdDeserializer<CurrencyAmount> 
 
   /**
    * xrpld reports this literal string (rather than an amount) as a transaction's {@code delivered_amount} when the
-   * delivered amount cannot be determined: the metadata has no {@code DeliveredAmount} and the ledger is too old
-   * (index below 4594095 and closed before February 2014) to assume the full {@code Amount} was delivered.
+   * delivered amount cannot be determined: the metadata has no {@code DeliveredAmount}, and either the transaction
+   * has no {@code Amount} field or the ledger is too old (index below 4594095 and closed no later than 446000000
+   * seconds after the Ripple epoch, in February 2014, or with an unknown close time) to assume the full
+   * {@code Amount} was delivered.
    *
    * @see "https://xrpl.org/docs/references/protocol/transactions/metadata#delivered_amount"
    */

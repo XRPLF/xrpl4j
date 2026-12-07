@@ -24,12 +24,14 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedLong;
 import org.xrpl.xrpl4j.model.transactions.CurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.SetFee;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.io.IOException;
+import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -79,10 +81,16 @@ public class BaseFeeDropsDeserializer extends StdDeserializer<XrpCurrencyAmount>
         return XrpCurrencyAmount.of(UnsignedLong.valueOf(hex, 16));
       } catch (IllegalStateException e) {
         // Valid hex, but larger than the maximum number of drops.
-        return ctxt.reportInputMismatch(
+        // Format with a fixed locale: Jackson's reportInputMismatch uses the default locale, which would change the
+        // digit grouping (e.g. "100.000.000.000.000.000" under de_DE).
+        throw MismatchedInputException.from(
+          jsonParser,
           XrpCurrencyAmount.class,
-          "SetFee BaseFee \"%s\" exceeds the maximum of %,d drops.",
-          hex, CurrencyAmount.MAX_XRP_IN_DROPS
+          String.format(
+            Locale.ROOT,
+            "SetFee BaseFee %s exceeds the maximum of %,d drops.",
+            XrpCurrencyAmountDeserializer.quote(hex), CurrencyAmount.MAX_XRP_IN_DROPS
+          )
         );
       }
     } else {

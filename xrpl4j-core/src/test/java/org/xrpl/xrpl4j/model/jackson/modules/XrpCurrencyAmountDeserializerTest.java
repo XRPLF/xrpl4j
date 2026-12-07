@@ -32,6 +32,8 @@ import org.xrpl.xrpl4j.model.transactions.Payment;
 import org.xrpl.xrpl4j.model.transactions.PaymentChannelClaim;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
+import java.util.Locale;
+
 /**
  * Unit tests for {@link XrpCurrencyAmountDeserializer}.
  *
@@ -251,6 +253,19 @@ class XrpCurrencyAmountDeserializerTest extends AbstractJsonTest {
       "  \"Amount\": " + amountLiteral + "," +
       "  \"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"" +
       "}";
+  }
+
+  @Test
+  void rejectsOverMaxWithStableGroupingUnderGermanLocale() {
+    Locale original = Locale.getDefault();
+    Locale.setDefault(Locale.GERMANY);
+    try {
+      assertThatThrownBy(() -> objectMapper.readValue("\"100000000000000001\"", XrpCurrencyAmount.class))
+        .isInstanceOf(MismatchedInputException.class)
+        .hasMessageContaining("exceeds the maximum of 100,000,000,000,000,000 drops");
+    } finally {
+      Locale.setDefault(original);
+    }
   }
 
   @Test

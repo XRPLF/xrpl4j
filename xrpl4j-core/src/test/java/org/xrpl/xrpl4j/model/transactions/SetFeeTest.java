@@ -33,6 +33,7 @@ import org.xrpl.xrpl4j.model.AbstractJsonTest;
 import org.xrpl.xrpl4j.model.client.common.LedgerIndex;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -351,6 +352,31 @@ public class SetFeeTest extends AbstractJsonTest {
 
     SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
     assertThat(setFee.baseFeeDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(UnsignedLong.valueOf("100000000000000000")));
+  }
+
+  @Test
+  public void rejectsBaseFeeHexAboveMaxDropsWithStableGroupingUnderGermanLocale() {
+    String json = "{" +
+      "\"Account\":\"rrrrrrrrrrrrrrrrrrrrrhoLvTp\"," +
+      "\"Fee\":\"12\"," +
+      "\"LedgerSequence\":67850752," +
+      "\"Sequence\":2470665," +
+      "\"SigningPubKey\":\"\"," +
+      "\"TransactionType\":\"SetFee\"," +
+      "\"ReserveIncrement\":5000000," +
+      "\"ReserveBase\":20000000," +
+      "\"ReferenceFeeUnits\":10," +
+      "\"BaseFee\":\"16345785D8A0001\"}";
+
+    Locale original = Locale.getDefault();
+    Locale.setDefault(Locale.GERMANY);
+    try {
+      assertThatThrownBy(() -> objectMapper.readValue(json, Transaction.class))
+        .isInstanceOf(MismatchedInputException.class)
+        .hasMessageContaining("exceeds the maximum of 100,000,000,000,000,000 drops");
+    } finally {
+      Locale.setDefault(original);
+    }
   }
 
   @Test

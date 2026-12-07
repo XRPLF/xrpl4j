@@ -457,7 +457,7 @@ If you build your own mapper and register `Xrpl4jModule` on it, note that the mo
 behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
 `CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
 
-### 9. XRP drops amounts now reject non-standard formats
+### 10. XRP drops amounts now reject non-standard formats
 
 Deserializers for drops-denominated fields (`XrpCurrencyAmount`, scalar `CurrencyAmount` fields such as
 `Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`/`baseFee()`) previously relied on Jackson's lenient
@@ -487,7 +487,7 @@ CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmoun
 assertThat(metadata.deliveredAmount()).isEmpty();
 ```
 
-### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
+### 11. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
 
 `BinaryParser.readVariableLengthLength` previously threw `new Error("Invalid variable length indicator")` for a
 reserved first byte (`0xFF`). Because it was an `Error` rather than an exception, it escaped the `catch (Exception e)`

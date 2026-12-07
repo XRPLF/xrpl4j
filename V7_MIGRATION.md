@@ -385,7 +385,39 @@ Batch.builder()
   ...
 ```
 
-### 8. `ObjectMapperFactory` no longer configures mapper-wide features
+### 8. `NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed
+
+`NfTokenOfferFlags.BUY_TOKEN` and `lsfBuyToken()` have been removed, with no aliases left in their place. Bit
+`0x00000001` (`lsfSellNFToken` on the ledger) was previously — incorrectly — modeled as "buy"; it is now modeled
+correctly as `SELL_NFTOKEN` / `lsfSellNfToken()`, matching the actual ledger semantics (the bit means the offer is a
+**sell** offer, not a buy offer).
+
+**Migration:**
+
+```java
+// Before (v6.x.x): checked whether an offer was a buy offer
+boolean isBuyOffer = offer.flags().lsfBuyToken();
+
+// After (v7.0.0): the bit means "sell", so a buy-offer check is now the negation
+boolean isBuyOffer = !offer.flags().lsfSellNfToken();
+```
+
+`NfTokenOfferFlags.AUTHORIZED` (`0x00000002`) and `lsfAuthorized()` have also been removed. `rippled` defines exactly
+one flag on the `NFTokenOffer` ledger entry — `lsfSellNFToken` — in
+[`include/xrpl/protocol/LedgerFormats.h`](https://github.com/XRPLF/rippled/blob/2039a45119eb0a31e4f14380a4d2886b74da4650/include/xrpl/protocol/LedgerFormats.h#L206-L207).
+There is no `lsfAuthorized` flag on that object, so `lsfAuthorized()` returned `false` for every offer the ledger
+actually produces.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): always false for real ledger data
+boolean approvedByIssuer = offer.flags().lsfAuthorized();
+
+// After (v7.0.0): no equivalent — the NFTokenOffer ledger entry carries no such flag.
+```
+
+### 9. `ObjectMapperFactory` no longer configures mapper-wide features
 
 Previously, the mapper returned by `ObjectMapperFactory.create()` set several features for every type it handled:
 
@@ -453,6 +485,39 @@ CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmoun
 
 // After (v7.0.0): "unavailable" delivered_amount is empty
 assertThat(metadata.deliveredAmount()).isEmpty();
+```
+
+### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
+
+`BinaryParser.readVariableLengthLength` previously threw `new Error("Invalid variable length indicator")` for a
+reserved first byte (`0xFF`). Because it was an `Error` rather than an exception, it escaped the `catch (Exception e)`
+blocks in `BinaryParser.readFieldValue` and `readType`, propagated uncaught through `XrplBinaryCodec.decode`, and
+callers that catch `RuntimeException` never saw it. `BinarySerializer.encodeVariableLength` had the same pattern
+(`new Error("Overflow error")`) for payloads longer than 918,744 bytes. Both sites now throw
+`IllegalArgumentException` with the same messages.
+
+A direct caller of either method sees the `IllegalArgumentException` on the stack. Through `XrplBinaryCodec.decode`,
+each enclosing `readFieldValue` and `readType` call on the field's path wraps the `IllegalArgumentException` in a
+`RuntimeException` carrying the field or serialized-type name, so the cause chain carries one or more such wraps. Follow
+`getCause()` until the `IllegalArgumentException` to inspect it. On the encode path, `XrplBinaryCodec.encode`
+surfaces the overflow `IllegalArgumentException` directly.
+
+**Migration (direct caller):**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.readVariableLengthLength();
+} catch (Error e) {
+  // handle reserved VL first byte
+}
+
+// After (v7.0.0):
+try {
+  parser.readVariableLengthLength();
+} catch (IllegalArgumentException e) {
+  // handle reserved VL first byte
+}
 ```
 
 ## Backward Compatibility

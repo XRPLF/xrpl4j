@@ -15,8 +15,7 @@ You commit the release version on a release branch, then start the workflow agai
 2. **CI tests**: runs the full CI suite on the release branch. For pre-releases (rc/alpha/beta) the live-network jobs
    (Devnet, Testnet, Clio) and the macOS/Windows jobs are skipped.
 3. **Build, SBOM and scan**: builds the jars once, attests their build provenance, generates a CycloneDX SBOM and scans
-   it for CRITICAL/HIGH vulnerabilities. A GitHub issue labelled `security` is opened if any are found. Stable releases
-   also open a draft PR from the release branch to `main`.
+   it for CRITICAL/HIGH vulnerabilities. A GitHub issue labelled `security` is opened if any are found.
 4. **Reviews**: a dev-team approval (`first-review` environment). A stable release then also asks the security team
    (`#ripplex-security`) to review and waits for the approval in `official-release`. A pre-release (`X.Y.Z-<suffix>`
    with rc/alpha/beta) skips the security review: it publishes right after the dev-team approval, in the `beta-release`
@@ -37,9 +36,8 @@ Actions tab instead.
 
 - The release version is set **on the release branch** and **committed** there, because the workflow reads it from the
   pom. Do not release a `-SNAPSHOT` version.
-- After a stable release the release branch is merged into `main` (see
-  [Merging a stable release into main](#merging-a-stable-release-into-main)), so `main` carries the version of the
-  release branch from then on. The workflow reads the version from the release branch, never from `main`.
+- The version on `main` always stays `HEAD-SNAPSHOT`. Release branches are not merged back into `main`, and the
+  workflow reads the version from the release branch, never from `main`.
 - **Stable releases**: the version must be exactly `[major].[minor].[patch]` (for example `6.1.0`) and the branch name
   must start with `release-`, `release/`, `releases-` or `releases/` (for example `releases/v6.1`).
 - **Pre-releases**: the version must be `[major].[minor].[patch]-rc`, `-alpha` or `-beta`, optionally followed by
@@ -104,8 +102,6 @@ Follow these steps to create a new major or minor release.
    > ```
 
 7. Review the generated release notes on the GitHub release `v[major].[minor].0` and edit them if needed.
-8. Merge the draft PR into `main` as described in
-   [Merging a stable release into main](#merging-a-stable-release-into-main).
 
 ## Patch Releases
 
@@ -152,19 +148,6 @@ already be merged or cherry-picked into this branch.
    > ```
 
 7. Review the generated release notes on the GitHub release `v[major].[minor].[patch]`.
-8. Merge the draft PR into `main` as described in
-   [Merging a stable release into main](#merging-a-stable-release-into-main).
-
-## Merging a stable release into main
-
-After a stable release, the pipeline has opened a draft PR from the release branch to `main`. Merge it so that `main`
-contains the release version and the fixes made on the release branch.
-
-1. Finish the release first, including the bump to the next `-SNAPSHOT` version on the release branch (step 6 above).
-   The PR then brings `main` to that next snapshot version.
-2. Mark the draft PR ready for review, get it approved and merge it. Resolve any conflicts in `pom.xml` files in favour
-   of the release branch version.
-3. Pre-releases (rc/alpha/beta) do not open a PR and are not merged into `main` unless their branch is merged as normal.
 
 ## Release Candidates
 
@@ -212,9 +195,6 @@ Secrets in `beta-release` and `official-release`: `MAVEN_GPG_PRIVATE_KEY`, `MAVE
 Required repository secret: `SLACK_TOKEN`. The review requests and the success and failure messages go through Slack,
 and a release run fails at the review request without it. Optional repository secret: `OWASP_TOKEN` (uploads the SBOM
 to Dependency-Track). The repository needs a `security` label for the vulnerability issues.
-Enable **Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"**, which the pipeline
-needs to open the draft PR for stable releases. If it is off the release still goes ahead, but you have to open the PR from
-the release branch to `main` yourself.
 
 ## Manual Release (fallback)
 
@@ -249,7 +229,3 @@ key.
 4. Approve the deployment on [Maven Central](https://central.sonatype.com/).
 5. Discard the local version change, bump the release branch to the next `-SNAPSHOT` version, then commit and push.
 6. Generate release notes on GitHub using the `v[version]` tag.
-7. For a stable release, merge the release branch into `main` so `main` contains the fixes made on it: open a PR from
-   the release branch to `main` and merge it as described in
-   [Merging a stable release into main](#merging-a-stable-release-into-main) (the pipeline opens this PR for you; a
-   manual release does not).

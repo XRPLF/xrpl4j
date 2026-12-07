@@ -25,6 +25,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import com.google.common.base.Strings;
 import com.google.common.primitives.UnsignedLong;
 import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.model.AbstractJsonTest;
@@ -188,28 +189,28 @@ class XrpCurrencyAmountDeserializerTest extends AbstractJsonTest {
 
   @Test
   void truncatesLongInputInErrorMessage() {
-    String longValue = "1".repeat(1000) + "x";
+    String longValue = Strings.repeat("1", 1000) + "x";
     assertThatThrownBy(() -> objectMapper.readValue("\"" + longValue + "\"", XrpCurrencyAmount.class))
       .isInstanceOf(MismatchedInputException.class)
-      .hasMessageContaining("\"" + "1".repeat(64) + "\u2026\" (1001 chars)")
-      .satisfies(e -> assertThat(e.getMessage()).doesNotContain("1".repeat(65)));
+      .hasMessageContaining("\"" + Strings.repeat("1", 64) + "\u2026\" (1001 chars)")
+      .satisfies(e -> assertThat(e.getMessage()).doesNotContain(Strings.repeat("1", 65)));
   }
 
   @Test
   void truncatesLongOverMaxInputInErrorMessage() {
-    String longValue = "9".repeat(1000);
+    String longValue = Strings.repeat("9", 1000);
     assertThatThrownBy(() -> objectMapper.readValue("\"" + longValue + "\"", XrpCurrencyAmount.class))
       .isInstanceOf(MismatchedInputException.class)
       .hasMessageContaining("exceeds the maximum")
       .hasMessageContaining("(1000 chars)")
-      .satisfies(e -> assertThat(e.getMessage()).doesNotContain("9".repeat(65)));
+      .satisfies(e -> assertThat(e.getMessage()).doesNotContain(Strings.repeat("9", 65)));
   }
 
   @Test
   void doesNotTruncateShortInputInErrorMessage() {
-    assertThatThrownBy(() -> objectMapper.readValue("\"" + "1".repeat(63) + "x\"", XrpCurrencyAmount.class))
+    assertThatThrownBy(() -> objectMapper.readValue("\"" + Strings.repeat("1", 63) + "x\"", XrpCurrencyAmount.class))
       .isInstanceOf(MismatchedInputException.class)
-      .hasMessageContaining("\"" + "1".repeat(63) + "x\"")
+      .hasMessageContaining("\"" + Strings.repeat("1", 63) + "x\"")
       .satisfies(e -> assertThat(e.getMessage()).doesNotContain("chars)"));
   }
 

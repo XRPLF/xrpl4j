@@ -28,6 +28,8 @@ import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.base.Strings;
 import com.google.common.primitives.UnsignedLong;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.model.AbstractJsonTest;
 import org.xrpl.xrpl4j.model.transactions.Payment;
 import org.xrpl.xrpl4j.model.transactions.PaymentChannelClaim;
@@ -56,9 +58,10 @@ class XrpCurrencyAmountDeserializerTest extends AbstractJsonTest {
     assertThat(amount).isEqualTo(XrpCurrencyAmount.ofDrops(UnsignedLong.valueOf(1000000), true));
   }
 
-  @Test
-  void rejectsLeadingZeros() {
-    assertThatThrownBy(() -> objectMapper.readValue("\"0001000000\"", XrpCurrencyAmount.class))
+  @ParameterizedTest
+  @ValueSource(strings = {"0001000000", "00", "01", "-00", "-01", "-0001000000", "-"})
+  void rejectsLeadingZerosAndBareSign(String drops) {
+    assertThatThrownBy(() -> objectMapper.readValue("\"" + drops + "\"", XrpCurrencyAmount.class))
       .isInstanceOf(MismatchedInputException.class)
       .hasMessageContaining("XRP drops amount must be a plain integer string");
   }

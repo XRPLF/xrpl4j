@@ -155,13 +155,13 @@ public interface AccountObjectsRequestParams extends XrplRequestParams {
      */
     ESCROW("escrow"),
     /**
-     * LoanBroker account object type.
-     */
-    LOAN_BROKER("loan_broker"),
-    /**
      * Loan account object type.
      */
     LOAN("loan"),
+    /**
+     * LoanBroker account object type.
+     */
+    LOAN_BROKER("loan_broker"),
     /**
      * MPToken Issuance object type.
      */
@@ -191,10 +191,6 @@ public interface AccountObjectsRequestParams extends XrplRequestParams {
      */
     SIGNER_LIST("signer_list"),
     /**
-     * Ticket account object type.
-     */
-    TICKET("ticket"),
-    /**
      * Sponsorship object type.
      *
      * @see "https://github.com/XRPLF/XRPL-Standards/blob/master/XLS-0068-sponsored-fees-and-reserves/README.md"
@@ -205,6 +201,10 @@ public interface AccountObjectsRequestParams extends XrplRequestParams {
      * State account object type.
      */
     STATE("state"),
+    /**
+     * Ticket account object type.
+     */
+    TICKET("ticket"),
     /**
      * Vault account object type.
      */

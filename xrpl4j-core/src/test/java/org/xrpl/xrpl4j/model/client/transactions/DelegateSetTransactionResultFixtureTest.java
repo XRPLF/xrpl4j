@@ -86,6 +86,29 @@ class DelegateSetTransactionResultFixtureTest {
     DelegateSet delegateSet = result.transaction();
     assertThat(transactionTypes(delegateSet.permissions())).containsExactlyElementsOf(EXPECTED_PERMISSIONS);
 
+    assertCreatedDelegateHasExpectedPermissions(result);
+  }
+
+  @Test
+  void deserializeDelegateSetAsGenericTransaction() throws IOException {
+    TransactionResult<Transaction> result = objectMapper.readValue(
+      FIXTURE, new TypeReference<TransactionResult<Transaction>>() {}
+    );
+
+    assertThat(result.transaction()).isInstanceOf(DelegateSet.class);
+    DelegateSet delegateSet = (DelegateSet) result.transaction();
+    assertThat(transactionTypes(delegateSet.permissions())).containsExactlyElementsOf(EXPECTED_PERMISSIONS);
+
+    assertCreatedDelegateHasExpectedPermissions(result);
+  }
+
+  /**
+   * Asserts that the metadata of the supplied result has a created {@code Delegate} node with the expected
+   * permissions.
+   *
+   * @param result A {@link TransactionResult} for the fixture transaction.
+   */
+  private static void assertCreatedDelegateHasExpectedPermissions(TransactionResult<? extends Transaction> result) {
     assertThat(result.metadata()).isPresent();
     TransactionMetadata meta = result.metadata().get();
     assertThat(meta.transactionResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
@@ -104,15 +127,6 @@ class DelegateSetTransactionResultFixtureTest {
       .orElseThrow(() -> new AssertionError("Expected a Delegate node"));
     assertThat(delegate.permissions()).isPresent();
     assertThat(transactionTypes(delegate.permissions().get())).containsExactlyElementsOf(EXPECTED_PERMISSIONS);
-  }
-
-  @Test
-  void deserializeDelegateSetAsGenericTransaction() throws IOException {
-    TransactionResult<Transaction> result = objectMapper.readValue(
-      FIXTURE, new TypeReference<TransactionResult<Transaction>>() {}
-    );
-
-    assertThat(result.transaction()).isInstanceOf(DelegateSet.class);
   }
 
   private static List<TransactionType> transactionTypes(List<AccountPermissionWrapper> permissions) {

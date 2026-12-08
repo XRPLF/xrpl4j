@@ -290,7 +290,7 @@
     <checkstyle.violationSeverity>warning</checkstyle.violationSeverity>
 
     <cryptoconditions.version>1.0.5</cryptoconditions.version>
-    <jackson.version>2.21.0</jackson.version>
+    <jackson.version>2.23.0</jackson.version>
     <feign.version>13.12</feign.version>
     <slf4j.version>2.0.7</slf4j.version>
     <guava.version>33.7.2-jre</guava.version>

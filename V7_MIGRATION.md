@@ -313,6 +313,221 @@ validatedLedger.age().ifPresent(ageValue -> {
 UnsignedInteger ageValue = validatedLedger.age().orElse(UnsignedInteger.ZERO);
 ```
 
+### 6. `ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally
+
+Through `6.1.0-rc.x` and `7.0.0-rc.x`, the mapper returned by `ObjectMapperFactory.create()` registered an
+xrpld-specific `ZonedDateTime` serializer and deserializer for the whole mapper, and it has always disabled
+`SerializationFeature.WRITE_DATES_AS_TIMESTAMPS`. Both settings applied to every `ZonedDateTime` the mapper touched,
+including types you own that share an object graph with xrpl4j types (for example, a DTO holding a
+`TransactionResult`).
+
+In v7.0.0 the xrpld-specific serializer and deserializer are bound only to the xrpld date fields that need them
+(`LedgerHeader.closeTimeHuman()`, `ServerInfo.time()`, and `AmmInfoAuctionSlot.expiration()`), and
+`WRITE_DATES_AS_TIMESTAMPS` is left at Jackson's default. xrpl4j's own JSON output is unchanged. For your own
+`java.time` fields handled by the factory mapper:
+
+- Serialization now follows Jackson's default, which writes `ZonedDateTime` and `Instant` as numeric timestamps
+  (e.g., `1704164645.000000000`) rather than ISO-8601 strings.
+- Deserialization of ISO-8601 strings (e.g., `"2024-01-02T03:04:05Z"`) works again; the xrpld format
+  (`"2024-Jan-02 03:04:05.000000000 UTC"`) is no longer accepted for unannotated fields.
+
+**Migration:**
+
+If you relied on ISO-8601 output for your own types, use a separate mapper for them, or annotate the field:
+
+```java
+@JsonFormat(shape = JsonFormat.Shape.STRING)
+ZonedDateTime createdAt();
+```
+
+If you need xrpld's human-readable format on a field you own, bind the xrpl4j serializers explicitly, exactly as the
+xrpl4j model does:
+
+```java
+@JsonFormat(pattern = "yyyy-MMM-dd HH:mm:ss.SSSSSSSSS z", locale = "en_US")
+@JsonSerialize(using = ZonedDateTimeSerializer.class)
+@JsonDeserialize(using = ZonedDateTimeDeserializer.class)
+ZonedDateTime closeTime();
+```
+
+### 7. `Batch.batchSigners()` validation now matches XLS-56 exactly
+
+Two construction-time rules in `Batch` changed to match XLS-56 §2.3 and xrpld:
+
+- **Extra BatchSigners are now rejected.** When `BatchSigners` is non-empty it must contain exactly the accounts in
+  `Batch.requiredSigners()`: each inner transaction's `Account` (or its `Delegate`), a `Sponsor` that carries a
+  `SponsorSignature`, and a `LoanSet` `Counterparty`, excluding the outer account. Previously an entry for any other
+  account was accepted at construction time and rejected by xrpld with `temBAD_SIGNER` at submission.
+- **The outer account may now appear as a nested multi-signer.** Previously `Batch` rejected any BatchSigner whose
+  nested `Signers` array contained the outer account. xrpld only forbids the outer account from being a BatchSigner
+  `Account`; a nested signer is simply a member of that account's SignerList. Validated ledger Batches with this shape
+  could not be deserialized before this change.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): a co-signer added as its own BatchSigner entry — now throws IllegalArgumentException.
+Batch.builder()
+  .batchSigners(
+    BatchSignerWrapper.of(BatchSigner.builder().account(innerAccount).signers(innerSigners).build()),
+    BatchSignerWrapper.of(BatchSigner.builder().account(coSigner).signingPublicKey(k).transactionSignature(s).build())
+  )
+  ...
+
+// After (v7.0.0): a co-signer belongs inside the nested Signers of the account it signs for.
+Batch.builder()
+  .batchSigners(
+    BatchSignerWrapper.of(BatchSigner.builder()
+      .account(innerAccount)
+      .signers(SignerWrapper.of(coSignerSigner), SignerWrapper.of(otherSigner))
+      .build())
+  )
+  ...
+```
+
+### 8. `NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed
+
+`NfTokenOfferFlags.BUY_TOKEN` and `lsfBuyToken()` have been removed, with no aliases left in their place. Bit
+`0x00000001` (`lsfSellNFToken` on the ledger) was previously — incorrectly — modeled as "buy"; it is now modeled
+correctly as `SELL_NFTOKEN` / `lsfSellNfToken()`, matching the actual ledger semantics (the bit means the offer is a
+**sell** offer, not a buy offer).
+
+**Migration:**
+
+```java
+// Before (v6.x.x): checked whether an offer was a buy offer
+boolean isBuyOffer = offer.flags().lsfBuyToken();
+
+// After (v7.0.0): the bit means "sell", so a buy-offer check is now the negation
+boolean isBuyOffer = !offer.flags().lsfSellNfToken();
+```
+
+`NfTokenOfferFlags.AUTHORIZED` (`0x00000002`) and `lsfAuthorized()` have also been removed. `rippled` defines exactly
+one flag on the `NFTokenOffer` ledger entry — `lsfSellNFToken` — in
+[`include/xrpl/protocol/LedgerFormats.h`](https://github.com/XRPLF/rippled/blob/2039a45119eb0a31e4f14380a4d2886b74da4650/include/xrpl/protocol/LedgerFormats.h#L206-L207).
+There is no `lsfAuthorized` flag on that object, so `lsfAuthorized()` returned `false` for every offer the ledger
+actually produces.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): always false for real ledger data
+boolean approvedByIssuer = offer.flags().lsfAuthorized();
+
+// After (v7.0.0): no equivalent — the NFTokenOffer ledger entry carries no such flag.
+```
+
+### 9. `ObjectMapperFactory` no longer configures mapper-wide features
+
+Previously, the mapper returned by `ObjectMapperFactory.create()` set several features for every type it handled:
+
+| Setting | Previous value | Jackson default |
+|---|---|---|
+| `serializationInclusion` | `NON_EMPTY` | `ALWAYS` |
+| `DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES` | `false` | `true` |
+| `MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES` | enabled | disabled |
+| `JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN` | `true` | `false` |
+| `SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS` | `false` | `true` |
+
+In v7.0.0 the factory configures none of these. The behaviors xrpl4j's own types rely on are instead supplied by
+`Xrpl4jModule` through a package-scoped `AnnotationIntrospector` that applies only to classes under
+`org.xrpl.xrpl4j`: `NON_EMPTY` inclusion, ignoring unknown properties, case-insensitive property matching, and
+plain-notation rendering of `BigDecimal` values. xrpl4j's JSON output and parsing are therefore unchanged in both
+directions. (`WRITE_DURATIONS_AS_TIMESTAMPS` is dropped outright; xrpl4j has no `Duration` fields.)
+
+For your own types handled by the factory mapper, Jackson's defaults now apply:
+
+- `null` and empty properties are written rather than omitted.
+- Unknown properties in input cause an `UnrecognizedPropertyException` rather than being ignored.
+- Property names are matched case-sensitively.
+- `BigDecimal` may be written in exponent notation, and `Duration` is written as a numeric timestamp.
+
+**Migration:**
+
+If your own types relied on the previous behavior, either handle them with a separate mapper, or annotate them:
+
+```java
+@JsonInclude(JsonInclude.Include.NON_EMPTY)
+@JsonIgnoreProperties(ignoreUnknown = true)
+@JsonFormat(with = JsonFormat.Feature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)
+public class MyDto { ... }
+```
+
+If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries all of the above
+behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
+`CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
+
+### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
+
+`BinaryParser.readVariableLengthLength` previously threw `new Error("Invalid variable length indicator")` for a
+reserved first byte (`0xFF`). Because it was an `Error` rather than an exception, it escaped the `catch (Exception e)`
+blocks in `BinaryParser.readFieldValue` and `readType`, propagated uncaught through `XrplBinaryCodec.decode`, and
+callers that catch `RuntimeException` never saw it. `BinarySerializer.encodeVariableLength` had the same pattern
+(`new Error("Overflow error")`) for payloads longer than 918,744 bytes. Both sites now throw
+`IllegalArgumentException` with the same messages.
+
+A direct caller of either method sees the `IllegalArgumentException` on the stack. Through `XrplBinaryCodec.decode`,
+each enclosing `readFieldValue` and `readType` call on the field's path wraps the `IllegalArgumentException` in a
+`RuntimeException` carrying the field or serialized-type name, so the cause chain carries one or more such wraps. Follow
+`getCause()` until the `IllegalArgumentException` to inspect it. On the encode path, `XrplBinaryCodec.encode`
+surfaces the overflow `IllegalArgumentException` directly.
+
+**Migration (direct caller):**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.readVariableLengthLength();
+} catch (Error e) {
+  // handle reserved VL first byte
+}
+
+// After (v7.0.0):
+try {
+  parser.readVariableLengthLength();
+} catch (IllegalArgumentException e) {
+  // handle reserved VL first byte
+}
+```
+
+### 11. `BinaryParser` variable-length constants renamed
+
+`BinaryParser` declared three public constants for the variable-length (VL) prefix boundaries, and two of their names
+did not match their values. They have been removed. `BinaryParser`, `BinarySerializer` and the tests now share one set
+of accurately named constants.
+
+| Removed                  | Value | Use instead               |
+|--------------------------|-------|---------------------------|
+| `MAX_SINGLE_BYTE_LENGTH` | 192   | `MAX_ONE_BYTE_LENGTH`     |
+| `MAX_DOUBLE_BYTE_LENGTH` | 12481 | `MIN_THREE_BYTE_LENGTH`   |
+| `MAX_SECOND_BYTE_VALUE`  | 240   | `MAX_TWO_BYTE_FIRST_BYTE` |
+
+Despite its name, `MAX_DOUBLE_BYTE_LENGTH` was the smallest length that needs a 3-byte prefix. The largest length that
+fits in a 2-byte prefix is the new `MAX_TWO_BYTE_LENGTH` (12480).
+
+`MIN_TWO_BYTE_LENGTH` (193) and `MAX_THREE_BYTE_LENGTH` (918744) are also new.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+int threshold = BinaryParser.MAX_DOUBLE_BYTE_LENGTH;
+
+// After (v7.0.0): same value, accurate name
+int threshold = BinaryParser.MIN_THREE_BYTE_LENGTH;
+```
+
+### 12. `BinaryParser` rejects VL lengths above 918,744
+
+A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format caps VL fields at 918,744, and
+`BinarySerializer` already refused to encode anything longer. `BinaryParser.readVariableLengthLength()` now throws
+`IllegalArgumentException` for a 3-byte prefix above 918,744 instead of returning the length, so decoding a blob that
+contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
+
+A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
+more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
+these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.

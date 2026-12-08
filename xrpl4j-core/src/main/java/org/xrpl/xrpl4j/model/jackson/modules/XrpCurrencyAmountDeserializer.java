@@ -72,9 +72,11 @@ public class XrpCurrencyAmountDeserializer extends StdDeserializer<XrpCurrencyAm
   }
 
   /**
-   * Parses the parser's current token as a drops amount. Only strings and numbers can hold a drops amount. For
-   * anything else (booleans, objects, arrays), {@link JsonParser#getValueAsString()} would stringify the token (e.g.
-   * {@code "true"}), so the token type is reported instead.
+   * Parses the parser's current token as a drops amount. Only strings and integer numbers can hold a drops amount.
+   * For anything else (floats, booleans, objects, arrays), {@link JsonParser#getValueAsString()} would stringify the
+   * token (e.g. {@code "true"}), so the token type is reported instead. Floats in particular are rejected by token
+   * type because a float held as a {@link java.math.BigDecimal} can stringify to a plain integer (e.g.
+   * {@code 1.234567e6} becomes {@code "1234567"}).
    *
    * @param jsonParser The parser, positioned on the value to read.
    *
@@ -84,7 +86,7 @@ public class XrpCurrencyAmountDeserializer extends StdDeserializer<XrpCurrencyAm
    */
   static XrpCurrencyAmount parseCurrentToken(JsonParser jsonParser) throws IOException {
     JsonToken token = jsonParser.currentToken();
-    boolean isScalarAmount = token == JsonToken.VALUE_STRING || (token != null && token.isNumeric());
+    boolean isScalarAmount = token == JsonToken.VALUE_STRING || token == JsonToken.VALUE_NUMBER_INT;
     return parse(jsonParser, isScalarAmount ? jsonParser.getValueAsString() : null);
   }
 

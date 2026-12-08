@@ -24,11 +24,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.model.AbstractJsonTest;
 import org.xrpl.xrpl4j.model.client.common.LedgerIndex;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
@@ -239,6 +243,29 @@ public class SetFeeTest extends AbstractJsonTest {
     assertThatThrownBy(() -> objectMapper.readValue(json, Transaction.class))
       .isInstanceOf(MismatchedInputException.class)
       .hasMessageContaining("XRP drops amount must be a plain integer string");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"1.234567e6", "1.0", "1.5e1", "0.1e1", "1E0", "1e6", "1.5"})
+  public void rejectsUnquotedFloatBaseFeeDropsWhenUsingBigDecimalForFloats(String baseFeeDrops) {
+    // A BigDecimal's string form can be a plain integer (e.g. 1.234567e6 becomes "1234567"), so float tokens must be
+    // rejected by type.
+    ObjectMapper bigDecimalMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    String json = "{\n" +
+      "    \"Account\": \"rrrrrrrrrrrrrrrrrrrrrhoLvTp\",\n" +
+      "    \"BaseFeeDrops\": " + baseFeeDrops + ",\n" +
+      "    \"Fee\": \"0\",\n" +
+      "    \"LedgerSequence\": 66462465,\n" +
+      "    \"ReserveBaseDrops\": \"10000000\",\n" +
+      "    \"ReserveIncrementDrops\": \"2000000\",\n" +
+      "    \"Sequence\": 0,\n" +
+      "    \"SigningPubKey\": \"\",\n" +
+      "    \"TransactionType\": \"SetFee\"}";
+
+    assertThatThrownBy(() -> bigDecimalMapper.readValue(json, Transaction.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("XRP drops amount must be a plain integer string")
+      .hasMessageContaining("but was VALUE_NUMBER_FLOAT token");
   }
 
   @Test

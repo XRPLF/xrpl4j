@@ -24,6 +24,8 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.base.Strings;
 import com.google.common.primitives.UnsignedLong;
@@ -33,6 +35,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.model.AbstractJsonTest;
 import org.xrpl.xrpl4j.model.transactions.Payment;
 import org.xrpl.xrpl4j.model.transactions.PaymentChannelClaim;
+import org.xrpl.xrpl4j.model.transactions.Transaction;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.util.Locale;
@@ -361,6 +364,40 @@ class XrpCurrencyAmountDeserializerTest extends AbstractJsonTest {
     assertThatThrownBy(() -> objectMapper.readValue(json, Payment.class))
       .isInstanceOf(MismatchedInputException.class)
       .hasMessageContaining("XRP drops amount must be a plain integer string");
+  }
+
+  /**
+   * With {@link DeserializationFeature#USE_BIG_DECIMAL_FOR_FLOATS} enabled, a float replayed from a JSON tree (as
+   * {@link Transaction} deserialization does) is a {@link java.math.BigDecimal}, whose string form can be a plain
+   * integer (e.g. {@code 1.234567e6} becomes {@code "1234567"}). Float tokens must be rejected by type, not by how
+   * their string form happens to look.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"1.234567e6", "1.0", "1.5e1", "0.1e1", "1E0", "1e6", "1.5"})
+  void rejectsUnquotedFloatFeeWhenUsingBigDecimalForFloats(String fee) {
+    ObjectMapper bigDecimalMapper = objectMapper.copy().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    String json = "{" +
+      "  \"Account\": \"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\"," +
+      "  \"Fee\": " + fee + "," +
+      "  \"Sequence\": 1," +
+      "  \"TransactionType\": \"Payment\"," +
+      "  \"Destination\": \"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\"," +
+      "  \"Amount\": \"1000000\"," +
+      "  \"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"" +
+      "}";
+
+    assertThatThrownBy(() -> bigDecimalMapper.readValue(json, Transaction.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("XRP drops amount must be a plain integer string")
+      .hasMessageContaining("but was VALUE_NUMBER_FLOAT token");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"1.234567e6", "1.0", "1e6", "1.5"})
+  void rejectsUnquotedFloat(String drops) {
+    assertThatThrownBy(() -> objectMapper.readValue(drops, XrpCurrencyAmount.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("but was VALUE_NUMBER_FLOAT token");
   }
 
   @Test

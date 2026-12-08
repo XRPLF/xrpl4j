@@ -570,6 +570,57 @@ try {
 Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
 should also switch to `IllegalArgumentException`.
 
+### 14. `BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer
+
+`BinaryParser.peek()` previously had no bounds check. With the cursor at the end of the buffer it threw a
+`StringIndexOutOfBoundsException` from `String.substring()`. It now throws `IllegalArgumentException`:
+
+```
+tried to peek 1 byte(s) but only 0 remain
+```
+
+Two types peek while decoding, so this is the exception that truncated input now produces at those points:
+
+- `AmountType.fromParser` peeks the first byte of an amount. An `Amount`-typed field header with no value after it
+  ends up here.
+- `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
+
+Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
+described in section 10; follow `getCause()` to reach it.
+
+`BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
+past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
+cases and leaves the cursor where it was:
+
+```
+tried to skip <bytesToSkip> byte(s) but only <remainingBytes> remain
+bytesToSkip must not be negative, but was <bytesToSkip>
+```
+
+Skipping exactly to the end of the buffer is still allowed, and so is `skip(0)`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.peek();
+} catch (StringIndexOutOfBoundsException e) {
+  // handle truncated input
+}
+
+// After (v7.0.0):
+try {
+  parser.peek();
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
+```
+
+Code that used `skip` with a negative argument to rewind the parser has no replacement; build a new `BinaryParser`
+over the same hex instead. Code that skipped past the end and relied on a later `read` to fail should expect the
+`IllegalArgumentException` from `skip` itself.
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.

@@ -90,12 +90,14 @@ public class DidIT extends AbstractIT {
     assertThat(finalFields.account()).isNotEmpty().get().isEqualTo(sourceAccountInfo.accountData().account());
     assertThat(finalFields.flags()).isEqualTo(Flags.UNSET);
 
+    // Wait for the updated object, not merely for one DID object: the pre-update object also satisfies a size check,
+    // so a server that has not yet ingested the update's ledger would otherwise hand back stale data.
     List<DidObject> accountObjects = this.scanForResult(
       () -> this.getValidatedAccountObjects(
         did.ownerKeyPair().publicKey().deriveAddress(),
         DidObject.class
       ),
-      objects -> objects.size() == 1
+      objects -> objects.size() == 1 && objects.get(0).uri().equals(updateDid.uri())
     );
     DidObject didFromAccountObjects = accountObjects.get(0);
     assertThat(didFromAccountObjects.account()).isEqualTo(sourceAccountInfo.accountData().account());

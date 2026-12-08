@@ -540,7 +540,7 @@ length overran the remaining input. Both paths are now a single up-front check t
 tried to read <bytesToRead> byte(s) but only <remainingBytes> remain
 ```
 
-This matches #870 and #872.
+This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 10 and 12.
 
 A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
 buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.

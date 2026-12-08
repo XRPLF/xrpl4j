@@ -112,6 +112,9 @@ public class BinaryParser {
    * @param bytesToRead An int representing the number of bytes to read.
    *
    * @return An {@link UnsignedByteArray}.
+   *
+   * @throws IllegalArgumentException if {@code bytesToRead} is larger than the number of bytes that remain. The
+   *                                  cursor does not move in that case.
    */
   public UnsignedByteArray read(int bytesToRead) {
     int remainingBytes = Math.max(0, (hex.length() - cursor) / BYTE_HEX_LENGTH);

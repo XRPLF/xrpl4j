@@ -119,6 +119,16 @@ class BinaryParserTest {
     assertThat(parser.hasMore()).isFalse();
   }
 
+  @Test
+  void readAfterSkipPastEndReportsZeroRemaining() {
+    BinaryParser parser = new BinaryParser("00");
+    parser.skip(2);
+    assertThatThrownBy(() -> parser.read(1))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("tried to read 1 byte(s) but only 0 remain");
+    assertThat(parser.read(0).hexValue()).isEmpty();
+  }
+
   /**
    * A 3-byte header can state lengths up to 929,984, but xrpld caps VL lengths at 918,744 and the encoder never writes
    * more, so the decoder must reject the rest.

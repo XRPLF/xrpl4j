@@ -849,22 +849,6 @@ public class NfTokenIT extends AbstractIT {
       .findFirst();
   }
 
-  /**
-   * Reads a ledger entry from a specific ledger, retrying while the server reports an error. A server in a cluster
-   * can briefly lag behind the node that reported the requested ledger as validated.
-   */
-  private <T extends LedgerObject> LedgerEntryResult<T> scanForLedgerEntry(LedgerEntryRequestParams<T> params) {
-    return this.scanForResult(
-      () -> {
-        try {
-          return xrplClient.ledgerEntry(params);
-        } catch (JsonRpcClientErrorException e) {
-          throw new RuntimeException(e.getMessage(), e);
-        }
-      }
-    );
-  }
-
   private NfTokenObject scanForNfToken(KeyPair minterKeyPair, NfTokenUri uri) {
     return this.scanForResult(
       () -> {

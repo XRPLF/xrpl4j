@@ -517,10 +517,10 @@ class AccountDeleteIT extends AbstractIT {
    * {@code CredentialIDs} must never reach xrpld as an empty array: {@code credentials::checkFields} returns
    * {@code temMALFORMED} when the field is present with zero entries. This test pins that a model built with an
    * explicitly empty {@code credentialIds} (the {@code @JsonInclude(NON_EMPTY)} case) omits the field from the signed
-   * JSON, and that xrpld therefore gets past preflight.
+   * JSON, and that xrpld therefore accepts the transaction and deletes the account.
    */
   @Test
-  void testAccountDeleteWithExplicitlyEmptyCredentialIdsIsOmittedAndPassesPreflight()
+  void testAccountDeleteWithExplicitlyEmptyCredentialIdsIsOmittedAndSucceeds()
     throws JsonRpcClientErrorException, JsonProcessingException {
     KeyPair senderAccount = constructRandomAccount();
     KeyPair receiverAccount = constructRandomAccount();
@@ -529,6 +529,8 @@ class AccountDeleteIT extends AbstractIT {
     AccountInfoResult senderAccountInfo = this.scanForResult(
       () -> this.getValidatedAccountInfo(senderAccount.publicKey().deriveAddress())
     );
+
+    acceptLedgersUntilAccountIsDeletable();
 
     AccountDelete accountDelete = AccountDelete.builder()
       .account(senderAccount.publicKey().deriveAddress())
@@ -550,9 +552,8 @@ class AccountDeleteIT extends AbstractIT {
 
     SubmitResult<AccountDelete> response = xrplClient.submit(signedAccountDelete);
 
-    // tecTOO_SOON (a brand-new account cannot be deleted yet) is a post-preflight result, so the empty list did not
-    // cause temMALFORMED.
-    assertThat(response.engineResult()).isEqualTo("tecTOO_SOON");
+    // The explicitly empty list did not cause temMALFORMED: the account is deleted.
+    assertThat(response.engineResult()).isEqualTo("tesSUCCESS");
     assertThat(signedAccountDelete.hash()).isEqualTo(response.transactionResult().hash());
   }
 
@@ -560,8 +561,8 @@ class AccountDeleteIT extends AbstractIT {
    * Negative test proving the omission above is load-bearing: the model classes can no longer produce an empty
    * {@code CredentialIDs}, so {@link HandSignedSubmitter} builds and signs the blob by hand. The same AccountDelete is
    * submitted first with {@code "CredentialIDs": []} (xrpld must reject it with {@code temMALFORMED}) and then, as a
-   * control, the normal way without it (proving the transaction is otherwise valid, so the rejection is attributable
-   * to the empty array alone).
+   * control, the normal way without it. The control succeeds and deletes the account, so the transaction is otherwise
+   * valid and the rejection is attributable to the empty array alone.
    */
   @Test
   void testAccountDeleteWithEmptyCredentialIdsOnTheWireIsRejectedAsMalformed()
@@ -573,6 +574,9 @@ class AccountDeleteIT extends AbstractIT {
     AccountInfoResult senderAccountInfo = this.scanForResult(
       () -> this.getValidatedAccountInfo(senderAccount.publicKey().deriveAddress())
     );
+
+    // Advance first, so that the negative and the control below are submitted under the same conditions.
+    acceptLedgersUntilAccountIsDeletable();
 
     AccountDelete accountDelete = AccountDelete.builder()
       .account(senderAccount.publicKey().deriveAddress())
@@ -590,6 +594,16 @@ class AccountDeleteIT extends AbstractIT {
     SubmitResult<AccountDelete> control = xrplClient.submit(
       signatureService.sign(senderAccount.privateKey(), accountDelete)
     );
-    assertThat(control.engineResult()).isEqualTo("tecTOO_SOON");
+    assertThat(control.engineResult()).isEqualTo("tesSUCCESS");
+  }
+
+  /**
+   * Accepts 256 ledgers. xrpld only allows an account to be deleted once the current ledger index is at least 256
+   * above the account's sequence, and answers {@code tecTOO_SOON} before that.
+   */
+  private void acceptLedgersUntilAccountIsDeletable() {
+    for (int i = 0; i < 256; i++) {
+      xrplEnvironment.acceptLedger();
+    }
   }
 }

@@ -615,7 +615,7 @@ jobs:
           LAST_STATE=""
           while (( SECONDS < deadline )); do
             # The upload above cannot be undone, so one failed status request must not fail the job: keep polling.
-            RESP="$(curl -fsS -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID" || true)"
+            RESP="$(curl -fsS --max-time 30 -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID" || true)"
             STATE=""
             if [[ -n "$RESP" ]]; then STATE="$(jq -r '.deploymentState // empty' <<< "$RESP" 2>/dev/null || true)"; fi
             echo "state=$STATE"

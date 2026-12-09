@@ -28,6 +28,22 @@ You commit the release version on a release branch, then start the workflow agai
 6. **GitHub release**: creates the tag `v[version]` on the release branch with generated release notes, the jars and the
    SBOM attached. Pre-releases are marked as pre-release; stable releases are marked as latest.
 
+### If the publish job fails after the upload
+
+If Central accepted the bundle but the job then failed (for example every status request failed), the version may
+already be published, and a published version is permanent. **Do not start a new run for the same version.**
+
+1. Check the deployment on [central.sonatype.com](https://central.sonatype.com/) (Deployments) or look for the version
+   on `https://repo1.maven.org/maven2/` under the group path.
+2. If it is published or still publishing, create the missing tag and GitHub release by hand from the commit the run
+   validated. The commit is in the "Validate release inputs" job log ("Detected version: ... at <sha>"). Download
+   the `maven-distributions` and `sbom` artifacts of the run and attach them:
+   ```
+   gh release create v[version] --target <sha> --generate-notes dist/* sbom.json
+   ```
+   Add `--prerelease` for a pre-release, or `--latest` for a stable release.
+3. If Central rejected the bundle (state `FAILED`), nothing was published: fix the cause and start a new run.
+
 Published versions on Maven Central are immutable. If a run fails before step 5 nothing has been published and you can
 start a new run. **Runs cannot be re-run** (the publish job refuses a second attempt); always start a new run from the
 Actions tab instead.

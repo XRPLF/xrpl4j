@@ -25,8 +25,8 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.Lists;
 import com.google.common.hash.Hashing;
 import com.google.common.primitives.UnsignedInteger;
-import org.bouncycastle.asn1.sec.SECNamedCurves;
 import org.bouncycastle.asn1.x9.X9ECParameters;
+import org.bouncycastle.crypto.ec.CustomNamedCurves;
 import org.bouncycastle.crypto.params.ECDomainParameters;
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
@@ -396,10 +396,13 @@ public interface Seed extends javax.security.auth.Destroyable {
     static class Secp256k1KeyPairService {
 
       /**
-       * Static constants for Secp256k1.
+       * Static constants for Secp256k1. These are sourced from {@link CustomNamedCurves} (not {@code SECNamedCurves})
+       * so that the secret-scalar point multiplications below run on BouncyCastle's fixed-limb {@code SecP256K1Curve}
+       * instead of the generic, BigInteger-backed {@code ECCurve.Fp}, whose field arithmetic timing can vary with
+       * operand values.
        */
-      static X9ECParameters EC_PARAMETERS = SECNamedCurves.getByName("secp256k1");
-      static ECDomainParameters EC_DOMAIN_PARAMETERS = new ECDomainParameters(
+      static final X9ECParameters EC_PARAMETERS = CustomNamedCurves.getByName("secp256k1");
+      static final ECDomainParameters EC_DOMAIN_PARAMETERS = new ECDomainParameters(
         EC_PARAMETERS.getCurve(),
         EC_PARAMETERS.getG(),
         EC_PARAMETERS.getN(),

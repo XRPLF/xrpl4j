@@ -27,6 +27,7 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 
 import com.google.common.io.BaseEncoding;
+import org.bouncycastle.math.ec.custom.sec.SecP256K1Curve;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
@@ -376,6 +377,19 @@ public class SeedTest {
   void deriveSecp256k1KeyPairFromNullSeed() {
     assertThrows(NullPointerException.class,
       () -> Seed.DefaultSeed.Secp256k1KeyPairService.deriveKeyPair(null));
+  }
+
+  @Test
+  void secp256k1KeyPairServiceUsesFixedLimbCurve() {
+    // See https://github.com/XRPLF/xrpl4j/issues/847: seed-based key derivation multiplies G by secret scalars, so it
+    // must run on BouncyCastle's custom fixed-limb curve rather than the generic BigInteger-backed `ECCurve.Fp`,
+    // because BouncyCastle's constant-time multiplier only has value-independent timing when the field arithmetic
+    // beneath it is fixed-limb. On the generic curve, BigInteger operations take time that varies with the operand
+    // values, which can leak bits of the scalar (i.e., the private key) through a timing side channel.
+    assertThat(Seed.DefaultSeed.Secp256k1KeyPairService.EC_DOMAIN_PARAMETERS.getCurve())
+      .isInstanceOf(SecP256K1Curve.class);
+    assertThat(Seed.DefaultSeed.Secp256k1KeyPairService.EC_DOMAIN_PARAMETERS.getG().getCurve())
+      .isInstanceOf(SecP256K1Curve.class);
   }
 
   @Test

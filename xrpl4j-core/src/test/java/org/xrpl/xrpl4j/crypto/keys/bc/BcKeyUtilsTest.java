@@ -28,6 +28,7 @@ import org.bouncycastle.crypto.params.ECPublicKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
 import org.bouncycastle.math.ec.ECPoint;
+import org.bouncycastle.math.ec.custom.sec.SecP256K1Curve;
 import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.codec.addresses.Base58;
 import org.xrpl.xrpl4j.crypto.keys.PrivateKey;
@@ -64,6 +65,17 @@ class BcKeyUtilsTest {
     // Convert back
     Ed25519PrivateKeyParameters converted = BcKeyUtils.toEd25519PrivateKeyParams(privateKey);
     assertThat(converted).usingRecursiveComparison().isEqualTo(ed25519PrivateKeyParameters);
+  }
+
+  @Test
+  void paramsUseFixedLimbCurve() {
+    // See https://github.com/XRPLF/xrpl4j/issues/847: secret-scalar multiplications must run on BouncyCastle's custom
+    // fixed-limb curve rather than the generic BigInteger-backed `ECCurve.Fp`, because BouncyCastle's constant-time
+    // multiplier only has value-independent timing when the field arithmetic beneath it is fixed-limb. On the generic
+    // curve, BigInteger operations take time that varies with the operand values, which can leak bits of the scalar
+    // (i.e., the private key) through a timing side channel.
+    assertThat(BcKeyUtils.PARAMS.getCurve()).isInstanceOf(SecP256K1Curve.class);
+    assertThat(BcKeyUtils.PARAMS.getG().getCurve()).isInstanceOf(SecP256K1Curve.class);
   }
 
   @Test

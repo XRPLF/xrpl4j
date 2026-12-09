@@ -274,6 +274,7 @@ class Secp256k1Test {
       );
     }
   }
+
   /**
    * The padding functions zero their own working copies of the supplied bytes, but must never modify the caller's
    * input.

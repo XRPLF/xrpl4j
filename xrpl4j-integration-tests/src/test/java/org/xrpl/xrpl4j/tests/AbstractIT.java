@@ -1070,7 +1070,7 @@ public abstract class AbstractIT {
   protected void logSubmitResult(final SubmitResult<? extends Transaction> submitResult, final String extraMessage) {
     final Class<? extends Transaction> transactionClass = submitResult.transactionResult().transaction().getClass();
     final String hash = submitResult.transactionResult().hash().value();
-    this.logSubmitResultHelper(transactionClass, submitResult.status().orElse("n/a"), hash, extraMessage);
+    this.logSubmitResultHelper(transactionClass, submitResult.engineResult(), hash, extraMessage);
   }
 
   /**
@@ -1082,20 +1082,20 @@ public abstract class AbstractIT {
     final Class<? extends Transaction> transactionClass
       = submitMultiSignedResult.transaction().transaction().getClass();
     final String hash = submitMultiSignedResult.transaction().hash().value();
-    this.logSubmitResultHelper(transactionClass, submitMultiSignedResult.status().orElse("n/a"), hash, "");
+    this.logSubmitResultHelper(transactionClass, submitMultiSignedResult.engineResult(), hash, "");
   }
 
   /**
    * Helper function to properly log a {@link SubmitResult}, accounting for the current test environment.
    *
    * @param transactionClass The {@link Class} of the transaction being logged.
-   * @param status           A {@link String} representing the status of the transaction.
+   * @param engineResult     A {@link String} representing the preliminary engine result of the transaction.
    * @param hash             A {@link String} representing the hash of the transaction.
    * @param extraMessage     A {@link String} representing an extra message passed by a test author.
    */
   private void logSubmitResultHelper(
     final Class<? extends Transaction> transactionClass,
-    final String status,
+    final String engineResult,
     final String hash,
     final String extraMessage
   ) {
@@ -1108,15 +1108,15 @@ public abstract class AbstractIT {
     final String loggingOutput = xrplEnvironment.explorerUrl()
       .map(explorerUrl -> {
         final String transactionExplorerUrl = String.format("%s/transactions/%s", explorerUrl, hash);
-        return String.format("%s transaction(status=%s):%s %s",
+        return String.format("%s transaction(engineResult=%s):%s %s",
           transactionClassSimpleName,
-          status,
+          engineResult,
           extraMessage.isEmpty() ? "" : " " + extraMessage,
           transactionExplorerUrl);
       })
-      .orElseGet(() -> String.format("%s transaction(status=%s):%s hash=%s",
+      .orElseGet(() -> String.format("%s transaction(engineResult=%s):%s hash=%s",
         transactionClassSimpleName,
-        status,
+        engineResult,
         extraMessage.isEmpty() ? "" : " " + extraMessage,
         hash
       ));

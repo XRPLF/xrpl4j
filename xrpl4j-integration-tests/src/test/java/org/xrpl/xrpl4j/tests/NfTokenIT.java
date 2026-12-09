@@ -34,7 +34,7 @@ import org.xrpl.xrpl4j.crypto.signing.SingleSignedTransaction;
 import org.xrpl.xrpl4j.model.client.accounts.AccountInfoRequestParams;
 import org.xrpl.xrpl4j.model.client.accounts.AccountInfoResult;
 import org.xrpl.xrpl4j.model.client.accounts.AccountNftsResult;
-import org.xrpl.xrpl4j.model.client.accounts.AccountObjectsRequestParams;
+import org.xrpl.xrpl4j.model.client.accounts.AccountObjectsResult;
 import org.xrpl.xrpl4j.model.client.accounts.NfTokenObject;
 import org.xrpl.xrpl4j.model.client.common.LedgerSpecifier;
 import org.xrpl.xrpl4j.model.client.fees.FeeUtils;
@@ -792,43 +792,61 @@ public class NfTokenIT extends AbstractIT {
     logger.info("NFT was transferred successfully.");
   }
 
-  private void assertEntryEqualsObjectFromAccountObjects(Address owner, NfTokenObject nfToken)
-    throws JsonRpcClientErrorException {
-    Optional<NfTokenPageObject> maybeNfTokenPage = xrplClient.accountObjects(
-        AccountObjectsRequestParams.of(owner)
-      ).accountObjects().stream()
-      .filter(object -> NfTokenPageObject.class.isAssignableFrom(object.getClass()))
-      .map(object -> (NfTokenPageObject) object)
-      .findFirst();
-
-    assertThat(maybeNfTokenPage).isNotEmpty();
-    NfTokenPageObject nfTokenPageObject = maybeNfTokenPage.get();
-    assertThat(nfTokenPageObject.nfTokens()).contains(
-      NfTokenWrapper.of(
-        NfToken.builder()
-          .nfTokenId(nfToken.nfTokenId())
-          .uri(nfToken.uri())
-          .build()
-      )
+  /**
+   * Asserts that the {@link NfTokenPageObject} holding {@code nfToken} is the same whether it is read via
+   * {@code account_objects} or via any of the {@code ledger_entry} variants.
+   *
+   * <p>All four reads are pinned to a single validated ledger index. Reading from the {@code current} ledger (or
+   * leaving the ledger unspecified) is racy: an open ledger reports an all-zero {@code PreviousTxnID} for an object
+   * that a pending transaction touched, and behind a load balancer or a Clio node (which forwards {@code current}
+   * requests to xrpld) consecutive reads are not guaranteed to be served from the same ledger.</p>
+   *
+   * @param owner   The {@link Address} of the account that owns {@code nfToken}.
+   * @param nfToken The {@link NfTokenObject} that is expected to be found in one of the owner's pages.
+   */
+  private void assertEntryEqualsObjectFromAccountObjects(Address owner, NfTokenObject nfToken) {
+    final NfTokenWrapper expectedNfToken = NfTokenWrapper.of(
+      NfToken.builder()
+        .nfTokenId(nfToken.nfTokenId())
+        .uri(nfToken.uri())
+        .build()
     );
 
-    LedgerEntryResult<NfTokenPageObject> entry = xrplClient.ledgerEntry(
-      LedgerEntryRequestParams.nftPage(nfTokenPageObject.index(), LedgerSpecifier.CURRENT)
+    // Wait until a validated ledger contains the token; the server may not have ingested the mint's ledger yet.
+    AccountObjectsResult accountObjectsResult = this.scanForResult(
+      () -> this.getValidatedAccountObjects(owner),
+      result -> findNfTokenPage(result, expectedNfToken).isPresent()
+    );
+    NfTokenPageObject nfTokenPageObject = findNfTokenPage(accountObjectsResult, expectedNfToken).get();
+
+    // Pin every subsequent read to the validated ledger that `account_objects` was served from.
+    final LedgerSpecifier ledgerSpecifier = LedgerSpecifier.of(accountObjectsResult.ledgerIndexSafe());
+
+    LedgerEntryResult<NfTokenPageObject> entry = this.scanForLedgerEntry(
+      LedgerEntryRequestParams.nftPage(nfTokenPageObject.index(), ledgerSpecifier)
     );
 
     assertThat(entry.node()).isEqualTo(nfTokenPageObject);
 
-    LedgerEntryResult<NfTokenPageObject> entryByIndex = xrplClient.ledgerEntry(
-      LedgerEntryRequestParams.index(nfTokenPageObject.index(), NfTokenPageObject.class, LedgerSpecifier.CURRENT)
+    LedgerEntryResult<NfTokenPageObject> entryByIndex = this.scanForLedgerEntry(
+      LedgerEntryRequestParams.index(nfTokenPageObject.index(), NfTokenPageObject.class, ledgerSpecifier)
     );
 
     assertThat(entryByIndex.node()).isEqualTo(entry.node());
 
-    LedgerEntryResult<LedgerObject> entryByIndexUnTyped = xrplClient.ledgerEntry(
-      LedgerEntryRequestParams.index(nfTokenPageObject.index(), LedgerSpecifier.CURRENT)
+    LedgerEntryResult<LedgerObject> entryByIndexUnTyped = this.scanForLedgerEntry(
+      LedgerEntryRequestParams.index(nfTokenPageObject.index(), ledgerSpecifier)
     );
 
     assertThat(entryByIndex.node()).isEqualTo(entryByIndexUnTyped.node());
+  }
+
+  private Optional<NfTokenPageObject> findNfTokenPage(AccountObjectsResult result, NfTokenWrapper nfToken) {
+    return result.accountObjects().stream()
+      .filter(object -> NfTokenPageObject.class.isAssignableFrom(object.getClass()))
+      .map(object -> (NfTokenPageObject) object)
+      .filter(page -> page.nfTokens().contains(nfToken))
+      .findFirst();
   }
 
   private NfTokenObject scanForNfToken(KeyPair minterKeyPair, NfTokenUri uri) {

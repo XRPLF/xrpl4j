@@ -22,9 +22,19 @@ package org.xrpl.xrpl4j.codec.binary.serdes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MAX_ONE_BYTE_LENGTH;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MAX_THREE_BYTE_FIRST_BYTE;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MAX_THREE_BYTE_LENGTH;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MAX_TWO_BYTE_FIRST_BYTE;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MAX_TWO_BYTE_LENGTH;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MIN_THREE_BYTE_FIRST_BYTE;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MIN_THREE_BYTE_LENGTH;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MIN_TWO_BYTE_FIRST_BYTE;
+import static org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser.MIN_TWO_BYTE_LENGTH;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.base.Strings;
 import com.google.common.io.BaseEncoding;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,12 +60,6 @@ import java.util.stream.IntStream;
  * @see <a href="https://xrpl.org/docs/references/protocol/binary-format#length-prefixing">Length Prefixing</a>
  */
 class BinaryParserTest {
-
-  private static final int MAX_ONE_BYTE_LENGTH = 192;
-  private static final int MIN_TWO_BYTE_LENGTH = 193;
-  private static final int MAX_TWO_BYTE_LENGTH = 12480;
-  private static final int MIN_THREE_BYTE_LENGTH = 12481;
-  private static final int MAX_THREE_BYTE_LENGTH = 918744;
 
   /**
    * Decodes hand-built VL headers taken straight from the spec formulas, independently of
@@ -92,8 +96,82 @@ class BinaryParserTest {
   @Test
   void readVariableLengthLengthRejectsReservedFirstByte() {
     assertThatThrownBy(() -> new BinaryParser("FF0000").readVariableLengthLength())
-      .isInstanceOf(Error.class)
+      .isInstanceOf(IllegalArgumentException.class)
       .hasMessageContaining("Invalid variable length indicator");
+  }
+
+  @Test
+  void readFailsFastOnTruncatedInputAndNamesTheShortfall() {
+    BinaryParser parser = new BinaryParser("C1FF" + Strings.repeat("00", 10));
+    assertThat(parser.readVariableLengthLength()).isEqualTo(448);
+    assertThatThrownBy(() -> parser.read(448))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("tried to read 448 byte(s) but only 10 remain");
+  }
+
+  @Test
+  void failedReadLeavesCursorUnchanged() {
+    BinaryParser parser = new BinaryParser("00");
+    assertThatThrownBy(() -> parser.read(2))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThat(parser.hasMore()).isTrue();
+    assertThat(parser.read(1).hexValue()).isEqualTo("00");
+    assertThat(parser.hasMore()).isFalse();
+  }
+
+  @Test
+  void readAfterSkipPastEndReportsZeroRemaining() {
+    BinaryParser parser = new BinaryParser("00");
+    parser.skip(2);
+    assertThatThrownBy(() -> parser.read(1))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("tried to read 1 byte(s) but only 0 remain");
+    assertThat(parser.read(0).hexValue()).isEmpty();
+  }
+
+  /**
+   * A 3-byte header can state lengths up to 929,984, but xrpld caps VL lengths at 918,744 and the encoder never writes
+   * more, so the decoder must reject the rest.
+   */
+  @ParameterizedTest(name = "header {0} is rejected")
+  @ValueSource(strings = {"FED418", "FED500", "FEFFFF"})
+  void readVariableLengthLengthRejectsLengthsAboveMax(String headerHex) {
+    assertThatThrownBy(() -> new BinaryParser(headerHex).readVariableLengthLength())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("exceeds the maximum of " + MAX_THREE_BYTE_LENGTH);
+  }
+
+  /**
+   * Decodes every possible three-byte VL header (first byte 241..254, then two bytes 0..255). Each one must either
+   * decode to the spec formula, or be rejected because it states a length above
+   * {@link BinaryParser#MAX_THREE_BYTE_LENGTH}.
+   */
+  @Test
+  void readVariableLengthLengthForEveryThreeByteHeader() {
+    int accepted = 0;
+    for (int b1 = MIN_THREE_BYTE_FIRST_BYTE; b1 <= MAX_THREE_BYTE_FIRST_BYTE; b1++) {
+      for (int b2 = 0; b2 <= 255; b2++) {
+        for (int b3 = 0; b3 <= 255; b3++) {
+          String headerHex = String.format("%02X%02X%02X", b1, b2, b3);
+          int expectedLength = MIN_THREE_BYTE_LENGTH + (b1 - MIN_THREE_BYTE_FIRST_BYTE) * 65536 + b2 * 256 + b3;
+          BinaryParser parser = new BinaryParser(headerHex);
+          if (expectedLength <= MAX_THREE_BYTE_LENGTH) {
+            int actualLength = parser.readVariableLengthLength();
+            // Only build AssertJ assertions on a mismatch; doing it for all ~900k headers makes the test slow.
+            if (actualLength != expectedLength || parser.hasMore()) {
+              assertThat(actualLength).as("header %s", headerHex).isEqualTo(expectedLength);
+              assertThat(parser.hasMore()).as("header %s fully consumed", headerHex).isFalse();
+            }
+            accepted++;
+          } else {
+            assertThatThrownBy(parser::readVariableLengthLength)
+              .as("header %s", headerHex)
+              .isInstanceOf(IllegalArgumentException.class);
+          }
+        }
+      }
+    }
+    assertThat(accepted).as("lengths 12,481..918,744 accepted").isEqualTo(906_264);
   }
 
   /**
@@ -102,10 +180,10 @@ class BinaryParserTest {
    */
   @Test
   void readVariableLengthLengthForEveryTwoByteHeader() {
-    for (int b1 = MIN_TWO_BYTE_LENGTH; b1 <= 240; b1++) {
+    for (int b1 = MIN_TWO_BYTE_FIRST_BYTE; b1 <= MAX_TWO_BYTE_FIRST_BYTE; b1++) {
       for (int b2 = 0; b2 <= 255; b2++) {
         String headerHex = String.format("%02X%02X", b1, b2);
-        int expectedLength = MIN_TWO_BYTE_LENGTH + (b1 - MIN_TWO_BYTE_LENGTH) * 256 + b2;
+        int expectedLength = MIN_TWO_BYTE_LENGTH + (b1 - MIN_TWO_BYTE_FIRST_BYTE) * 256 + b2;
         BinaryParser parser = new BinaryParser(headerHex);
         assertThat(parser.readVariableLengthLength()).as("header %s", headerHex).isEqualTo(expectedLength);
         assertThat(parser.hasMore()).as("header %s fully consumed", headerHex).isFalse();
@@ -136,6 +214,37 @@ class BinaryParserTest {
   })
   void roundTripBoundaryLengths(int length) {
     assertRoundTrip(length);
+  }
+
+  @Test
+  void encodeVariableLengthRejectsLengthsAboveMaxThreeByteLength() {
+    UnsignedByteArray sink = UnsignedByteArray.empty();
+    BinarySerializer serializer = new BinarySerializer(sink);
+    BlobType oversized = new BlobType(UnsignedByteArray.of(new byte[MAX_THREE_BYTE_LENGTH + 1]));
+    assertThatThrownBy(() -> serializer.writeLengthEncoded(oversized))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("Overflow error");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "73FF",     // SigningPubKey with a reserved VL first byte, top level
+    "F9EA7DFF"  // Memos > Memo > MemoData with a reserved VL first byte
+  })
+  void decodeSurfacesReservedFirstByteAsRuntimeException(String hex) {
+    assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode(hex))
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseInstanceOf(IllegalArgumentException.class)
+      .hasRootCauseMessage("Invalid variable length indicator");
+  }
+
+  @Test
+  void decodeSurfacesOversizeThreeByteLengthAsRuntimeException() {
+    // SigningPubKey whose 3-byte VL prefix (FED418) states 918,745 bytes, one above the maximum.
+    assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode("73FED418"))
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseInstanceOf(IllegalArgumentException.class)
+      .rootCause().hasMessageContaining("exceeds the maximum of 918744");
   }
 
   /**

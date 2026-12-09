@@ -12,13 +12,13 @@ You commit the release version on a release branch, then start the workflow agai
 
 1. **Validate**: reads the version from the root `pom.xml` of the release branch and stops the run if it is wrong
    (see [Version rules](#version-rules)).
-2. **CI tests**: runs the full CI suite on the release branch. For pre-releases (rc/alpha/beta) the live-network jobs
+2. **CI tests**: runs the full CI suite on the release branch. For pre-releases (any version that is not `X.Y.Z`) the live-network jobs
    (Devnet, Testnet, Clio) and the macOS/Windows jobs are skipped.
 3. **Build, SBOM and scan**: builds the jars once, attests their build provenance, generates a CycloneDX SBOM and scans
    it for CRITICAL/HIGH vulnerabilities. A GitHub issue labelled `security` is opened if any are found.
 4. **Reviews**: a dev-team approval (`first-review` environment). A stable release then also asks the security team
-   (`#ripplex-security`) to review and waits for the approval in `official-release`. A pre-release (`X.Y.Z-<suffix>`
-   with rc/alpha/beta) skips the security review: it publishes right after the dev-team approval, in the `beta-release`
+   (`#ripplex-security`) to review and waits for the approval in `official-release`. A pre-release (`X.Y.Z-<suffix>`,
+   for example `-rc.1`, `-beta.2` or `-smartescrow.0`) skips the security review: it publishes right after the dev-team approval, in the `beta-release`
    environment, which must have no required reviewers.
 5. **Publish**: verifies the provenance of the built files and that the bundle holds only the validated version, signs
    the files with the release GPG key and with Sigstore, uploads one bundle to Maven Central and waits for Central to
@@ -40,10 +40,10 @@ Actions tab instead.
   workflow reads the version from the release branch, never from `main`.
 - **Stable releases**: the version must be exactly `[major].[minor].[patch]` (for example `6.1.0`) and the branch name
   must start with `release-`, `release/`, `releases-` or `releases/` (for example `releases/v6.1`).
-- **Pre-releases**: the version must be `[major].[minor].[patch]-rc`, `-alpha` or `-beta`, optionally followed by
-  numbers (for example `7.0.0-rc.6`, `7.0.0-beta1`). The suffix must start with `rc`, `alpha` or `beta`; any other
-  version that is not `X.Y.Z` (for example `7.0.0rc1` or `7.0.0-march`) is rejected. A pre-release can be released from
-  any branch and skips the security team review: it publishes right after the dev-team approval.
+- **Pre-releases**: any version that is not exactly `X.Y.Z`, written as `[major].[minor].[patch]-<suffix>` with a
+  suffix of letters, digits, `.` and `-` (for example `7.0.0-rc.6`, `7.0.0-beta1` or the feature release
+  `6.0.0-smartescrow.0`). A pre-release can be released from any branch and skips the security team review: it
+  publishes right after the dev-team approval. Because of this, any suffix skips the security review.
 - The tag `v[version]` must not already exist, and the branch must not contain the internal Artifactory host name.
 
 ## Starting the workflow

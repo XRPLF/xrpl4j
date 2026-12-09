@@ -31,8 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       package_version: ${{ steps.version.outputs.version }}
-      is_beta_release: ${{ steps.version.outputs.is_beta }}
-      skip_sec_review: ${{ steps.version.outputs.skip_sec_review }}
+      is_stable_release: ${{ steps.version.outputs.is_stable_release }}
       release_sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -72,15 +71,10 @@ jobs:
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "❌ pom version must be X.Y.Z or X.Y.Z-<suffix> (letters, digits, '.' and '-' only)." >&2; exit 1
           fi
-          # A pre-release is X.Y.Z-rc, -alpha or -beta, optionally followed by numbers (rc1, rc.2, beta-3). The suffix must
-          # START with rc/alpha/beta: a version that only contains those letters (1.0.0-march, 1.0.0-search) is not one.
-          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(rc|alpha|beta)([.-]?[0-9]+)*$ ]]; then IS_BETA=true; else IS_BETA=false; fi
-          if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "❌ Version must be X.Y.Z (stable) or X.Y.Z-rc.N / -alpha.N / -beta.N (pre-release); got '$VERSION'." >&2; exit 1
-          fi
-          # Pre-releases skip the security team review (the dev team approval is the only gate); stable releases never do.
-          SKIP_SEC_REVIEW="$IS_BETA"
-          if [[ "$IS_BETA" != "true" && ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
+          # A stable release is exactly X.Y.Z. Any other version (X.Y.Z-rc.1, X.Y.Z-beta.2, X.Y.Z-smartescrow.0, ...) is a
+          # pre-release: it skips the security team review and needs only the dev team approval.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IS_STABLE_RELEASE=true; else IS_STABLE_RELEASE=false; fi
+          if [[ "$IS_STABLE_RELEASE" == "true" && ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
             echo "❌ Stable releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
           fi
           # Only a 404 means the tag is free; any other API error must stop the run, not read as "no such tag".
@@ -96,23 +90,22 @@ jobs:
           # so a push to the release branch while the run waits for approvals cannot change what is tested or tagged.
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "is_beta=$IS_BETA" >> "$GITHUB_OUTPUT"
-          echo "skip_sec_review=$SKIP_SEC_REVIEW" >> "$GITHUB_OUTPUT"
-          echo "Detected version: $VERSION (beta=$IS_BETA, skip_sec_review=$SKIP_SEC_REVIEW) at $(git rev-parse HEAD)"
+          echo "is_stable_release=$IS_STABLE_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $VERSION (stable=$IS_STABLE_RELEASE) at $(git rev-parse HEAD)"
 
   ci-tests:
-    name: CI build and tests (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: CI build and tests (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: input-validate
     uses: ./.github/workflows/workflow.yml
     with:
       git_ref: ${{ needs.input-validate.outputs.release_sha }}
       skip_codecov: true
       # Beta/rc releases skip live-network and non-Linux jobs, like xrpl-py/xrpl.js skip network tests for pre-releases
-      skip_network_tests: ${{ needs.input-validate.outputs.is_beta_release == 'true' }}
+      skip_network_tests: ${{ needs.input-validate.outputs.is_stable_release != 'true' }}
     secrets: inherit
 
   pre-release:
-    name: Build, SBOM and vulnerability scan (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: Build, SBOM and vulnerability scan (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: [input-validate, ci-tests]
     if: ${{ !cancelled() && needs.input-validate.result == 'success' && needs.ci-tests.result == 'success' }}
     runs-on: ubuntu-latest
@@ -265,7 +258,7 @@ jobs:
     env:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
       ENV_DEV_NAME: "first-review"
-      ENV_SEC_NAME: ${{ needs.input-validate.outputs.skip_sec_review == 'true' && 'beta-release' || 'official-release' }}
+      ENV_SEC_NAME: ${{ needs.input-validate.outputs.is_stable_release != 'true' && 'beta-release' || 'official-release' }}
     steps:
       - name: Get reviewers
         id: get_reviewers
@@ -394,8 +387,8 @@ jobs:
   ask_for_sec_team_review:
     name: Request security team review
     needs: [input-validate, pre-release, first_review, ask_for_dev_team_review]
-    # Skipped for a prerelease (see skip_sec_review), which needs the dev team approval alone.
-    if: ${{ !cancelled() && needs.input-validate.outputs.skip_sec_review != 'true' && needs.pre-release.result == 'success' && needs.first_review.result == 'success' }}
+    # Skipped for a prerelease (a version that is not X.Y.Z), which needs the dev team approval alone.
+    if: ${{ !cancelled() && needs.input-validate.outputs.is_stable_release == 'true' && needs.pre-release.result == 'success' && needs.first_review.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Notify Slack
@@ -418,14 +411,14 @@ jobs:
             | jq -er '.ok' >/dev/null
 
   publish-to-maven-central:
-    name: Publish to Maven Central (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: Publish to Maven Central (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: [input-validate, pre-release, first_review, ask_for_sec_team_review]
     # Every release needs the dev team approval. It also needs the security team request to have gone out, unless
     # that review is skipped for a prerelease.
     if: >-
       ${{ !cancelled() && needs.pre-release.result == 'success' && needs.first_review.result == 'success' &&
         (needs.ask_for_sec_team_review.result == 'success' ||
-          (needs.input-validate.outputs.skip_sec_review == 'true' && needs.ask_for_sec_team_review.result == 'skipped')) }}
+          (needs.input-validate.outputs.is_stable_release != 'true' && needs.ask_for_sec_team_review.result == 'skipped')) }}
     runs-on: ubuntu-latest
     # The Central wait alone is up to 25 minutes, after the download, verification and signing steps; a shorter job
     # timeout could kill the job after the (irreversible) upload.
@@ -435,7 +428,7 @@ jobs:
     # official-release requires the security team's approval. beta-release must have no required reviewers, so a
     # prerelease publishes right after the dev team approval.
     environment:
-      name: ${{ needs.input-validate.outputs.skip_sec_review == 'true' && 'beta-release' || 'official-release' }}
+      name: ${{ needs.input-validate.outputs.is_stable_release != 'true' && 'beta-release' || 'official-release' }}
       url: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
@@ -449,10 +442,12 @@ jobs:
       - name: Re-check version format before publishing
         env:
           VERSION: ${{ needs.input-validate.outputs.package_version }}
-          IS_BETA: ${{ needs.input-validate.outputs.is_beta_release }}
+          IS_STABLE_RELEASE: ${{ needs.input-validate.outputs.is_stable_release }}
         run: |
-          if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "❌ Stable version must be X.Y.Z (got '$VERSION')." >&2; exit 1
+          # The stable flag decides whether the security review is skipped, so it must match the version exactly.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then EXPECTED=true; else EXPECTED=false; fi
+          if [[ "$IS_STABLE_RELEASE" != "$EXPECTED" ]]; then
+            echo "❌ Stable flag ($IS_STABLE_RELEASE) does not match version '$VERSION'." >&2; exit 1
           fi
       # This job signs and uploads files that were already built and attested; it never runs Maven, so it needs no JDK
       # (fewer downloads that can fail after the approvals). It checks out only the hash-locked requirements for
@@ -623,7 +618,7 @@ jobs:
           echo "❌ Timed out waiting for Central (last state: ${LAST_STATE:-unknown}); the deployment may need a manual check on central.sonatype.com (id $ID)" >&2; exit 1
 
   github-release:
-    name: GitHub Release (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: GitHub Release (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: [input-validate, publish-to-maven-central]
     if: ${{ !cancelled() && !inputs.dry_run && needs.publish-to-maven-central.result == 'success' }}
     runs-on: ubuntu-latest
@@ -631,7 +626,7 @@ jobs:
       contents: write
     env:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
-      IS_BETA_RELEASE: ${{ needs.input-validate.outputs.is_beta_release }}
+      IS_STABLE_RELEASE: ${{ needs.input-validate.outputs.is_stable_release }}
       CENTRAL_STATE: ${{ needs.publish-to-maven-central.outputs.central_state }}
       SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
     steps:
@@ -649,8 +644,8 @@ jobs:
           tag_name: v${{ env.PACKAGE_VERSION }}
           target_commitish: ${{ needs.input-validate.outputs.release_sha }}
           generate_release_notes: true
-          prerelease: ${{ env.IS_BETA_RELEASE == 'true' }}
-          make_latest: ${{ env.IS_BETA_RELEASE != 'true' }}
+          prerelease: ${{ env.IS_STABLE_RELEASE != 'true' }}
+          make_latest: ${{ env.IS_STABLE_RELEASE == 'true' }}
           files: |
             dist/**
             sbom/**

@@ -23,6 +23,18 @@ Version 7.0.0 introduces several breaking changes:
    `Optional<String>`.
 5. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
    since rippled omits this field when it cannot compute a valid age.
+6. **`ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally** — the xrpld-specific `ZonedDateTime`
+   handling is now bound only to the xrpld date fields that need it.
+7. **`Batch.batchSigners()` validation now matches XLS-56 exactly.**
+8. **`NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed.**
+9. **`ObjectMapperFactory` no longer configures mapper-wide features** — behaviors now live on `Xrpl4jModule` and
+   on the xrpl4j types themselves.
+10. **`BinaryParser` and `BinarySerializer` throw `IllegalArgumentException`** instead of `Error` on a reserved VL first
+    byte and on encode overflow.
+11. **`BinaryParser` variable-length constants renamed.**
+12. **`BinaryParser` rejects VL lengths above 918,744.**
+13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
+    `MismatchedInputException` instead of being coerced.
 
 ## Breaking Changes
 
@@ -383,6 +395,188 @@ Batch.builder()
       .build())
   )
   ...
+```
+
+### 8. `NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed
+
+`NfTokenOfferFlags.BUY_TOKEN` and `lsfBuyToken()` have been removed, with no aliases left in their place. Bit
+`0x00000001` (`lsfSellNFToken` on the ledger) was previously — incorrectly — modeled as "buy"; it is now modeled
+correctly as `SELL_NFTOKEN` / `lsfSellNfToken()`, matching the actual ledger semantics (the bit means the offer is a
+**sell** offer, not a buy offer).
+
+**Migration:**
+
+```java
+// Before (v6.x.x): checked whether an offer was a buy offer
+boolean isBuyOffer = offer.flags().lsfBuyToken();
+
+// After (v7.0.0): the bit means "sell", so a buy-offer check is now the negation
+boolean isBuyOffer = !offer.flags().lsfSellNfToken();
+```
+
+`NfTokenOfferFlags.AUTHORIZED` (`0x00000002`) and `lsfAuthorized()` have also been removed. `rippled` defines exactly
+one flag on the `NFTokenOffer` ledger entry — `lsfSellNFToken` — in
+[`include/xrpl/protocol/LedgerFormats.h`](https://github.com/XRPLF/rippled/blob/2039a45119eb0a31e4f14380a4d2886b74da4650/include/xrpl/protocol/LedgerFormats.h#L206-L207).
+There is no `lsfAuthorized` flag on that object, so `lsfAuthorized()` returned `false` for every offer the ledger
+actually produces.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): always false for real ledger data
+boolean approvedByIssuer = offer.flags().lsfAuthorized();
+
+// After (v7.0.0): no equivalent — the NFTokenOffer ledger entry carries no such flag.
+```
+
+### 9. `ObjectMapperFactory` no longer configures mapper-wide features
+
+Previously, the mapper returned by `ObjectMapperFactory.create()` set several features for every type it handled:
+
+| Setting | Previous value | Jackson default |
+|---|---|---|
+| `serializationInclusion` | `NON_EMPTY` | `ALWAYS` |
+| `DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES` | `false` | `true` |
+| `MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES` | enabled | disabled |
+| `JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN` | `true` | `false` |
+| `SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS` | `false` | `true` |
+
+In v7.0.0 the factory configures none of these. The behaviors xrpl4j's own types rely on are instead supplied by
+`Xrpl4jModule` through a package-scoped `AnnotationIntrospector` that applies only to classes under
+`org.xrpl.xrpl4j`: `NON_EMPTY` inclusion, ignoring unknown properties, case-insensitive property matching, and
+plain-notation rendering of `BigDecimal` values. xrpl4j's JSON output and parsing are therefore unchanged in both
+directions. (`WRITE_DURATIONS_AS_TIMESTAMPS` is dropped outright; xrpl4j has no `Duration` fields.)
+
+For your own types handled by the factory mapper, Jackson's defaults now apply:
+
+- `null` and empty properties are written rather than omitted.
+- Unknown properties in input cause an `UnrecognizedPropertyException` rather than being ignored.
+- Property names are matched case-sensitively.
+- `BigDecimal` may be written in exponent notation, and `Duration` is written as a numeric timestamp.
+
+**Migration:**
+
+If your own types relied on the previous behavior, either handle them with a separate mapper, or annotate them:
+
+```java
+@JsonInclude(JsonInclude.Include.NON_EMPTY)
+@JsonIgnoreProperties(ignoreUnknown = true)
+@JsonFormat(with = JsonFormat.Feature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)
+public class MyDto { ... }
+```
+
+If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries all of the above
+behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
+`CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
+
+### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
+
+`BinaryParser.readVariableLengthLength` previously threw `new Error("Invalid variable length indicator")` for a
+reserved first byte (`0xFF`). Because it was an `Error` rather than an exception, it escaped the `catch (Exception e)`
+blocks in `BinaryParser.readFieldValue` and `readType`, propagated uncaught through `XrplBinaryCodec.decode`, and
+callers that catch `RuntimeException` never saw it. `BinarySerializer.encodeVariableLength` had the same pattern
+(`new Error("Overflow error")`) for payloads longer than 918,744 bytes. Both sites now throw
+`IllegalArgumentException` with the same messages.
+
+A direct caller of either method sees the `IllegalArgumentException` on the stack. Through `XrplBinaryCodec.decode`,
+each enclosing `readFieldValue` and `readType` call on the field's path wraps the `IllegalArgumentException` in a
+`RuntimeException` carrying the field or serialized-type name, so the cause chain carries one or more such wraps. Follow
+`getCause()` until the `IllegalArgumentException` to inspect it. On the encode path, `XrplBinaryCodec.encode`
+surfaces the overflow `IllegalArgumentException` directly.
+
+**Migration (direct caller):**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.readVariableLengthLength();
+} catch (Error e) {
+  // handle reserved VL first byte
+}
+
+// After (v7.0.0):
+try {
+  parser.readVariableLengthLength();
+} catch (IllegalArgumentException e) {
+  // handle reserved VL first byte
+}
+```
+
+### 11. `BinaryParser` variable-length constants renamed
+
+`BinaryParser` declared three public constants for the variable-length (VL) prefix boundaries, and two of their names
+did not match their values. They have been removed. `BinaryParser`, `BinarySerializer` and the tests now share one set
+of accurately named constants.
+
+| Removed                  | Value | Use instead               |
+|--------------------------|-------|---------------------------|
+| `MAX_SINGLE_BYTE_LENGTH` | 192   | `MAX_ONE_BYTE_LENGTH`     |
+| `MAX_DOUBLE_BYTE_LENGTH` | 12481 | `MIN_THREE_BYTE_LENGTH`   |
+| `MAX_SECOND_BYTE_VALUE`  | 240   | `MAX_TWO_BYTE_FIRST_BYTE` |
+
+Despite its name, `MAX_DOUBLE_BYTE_LENGTH` was the smallest length that needs a 3-byte prefix. The largest length that
+fits in a 2-byte prefix is the new `MAX_TWO_BYTE_LENGTH` (12480).
+
+`MIN_TWO_BYTE_LENGTH` (193) and `MAX_THREE_BYTE_LENGTH` (918744) are also new.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+int threshold = BinaryParser.MAX_DOUBLE_BYTE_LENGTH;
+
+// After (v7.0.0): same value, accurate name
+int threshold = BinaryParser.MIN_THREE_BYTE_LENGTH;
+```
+
+### 12. `BinaryParser` rejects VL lengths above 918,744
+
+A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format caps VL fields at 918,744, and
+`BinarySerializer` already refused to encode anything longer. `BinaryParser.readVariableLengthLength()` now throws
+`IllegalArgumentException` for a 3-byte prefix above 918,744 instead of returning the length, so decoding a blob that
+contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
+
+A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
+more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
+these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
+
+### 13. XRP drops amounts now reject non-standard formats
+
+Deserializers for drops-denominated fields (`XrpCurrencyAmount`, scalar `CurrencyAmount` fields such as
+`Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`) previously relied on Jackson's lenient
+numeric coercion (`getValueAsLong()`, `TextNode.asLong()`), which silently accepted non-standard strings and
+coerced them into a drops value that may not match what a caller had already validated against the raw input.
+Strings such as `"1e6"`, `"1.0"`, `"+5"`, and `"0001000000"`, and float JSON tokens such as `1000000.0`, now throw
+`MismatchedInputException` instead of being parsed. This includes strings that were previously read as zero drops,
+such as `"abc"` and `""`. Boolean tokens on scalar `CurrencyAmount` fields (e.g. `"Amount": true`) are rejected too.
+Bare JSON integers (e.g. `"Amount": 10`) are still accepted and read the same as the equivalent string.
+
+The legacy pre-XRPFees `SetFee.BaseFee` field is a hex string. It now must be a string token of 1-16 ASCII hex digits
+whose value does not exceed the maximum number of drops; anything else (non-string tokens, non-ASCII digits,
+over-long or over-max values) throws `MismatchedInputException`.
+
+The `"unavailable"` literal is now accepted only for `delivered_amount`; on any other drops field it throws.
+
+This also changes `TransactionMetadata.deliveredAmount()` for the `"unavailable"` sentinel that xrpld reports for
+pre-2014 payments whose delivered amount cannot be determined: it now deserializes to `Optional.empty()` instead
+of `Optional.of(XrpCurrencyAmount.ofDrops(0))`. Because of this, an empty `deliveredAmount()` no longer implies that
+the transaction is not a payment: it can also mean the amount is unavailable.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-standard strings were silently coerced
+Payment payment = objectMapper.readValue(json, Payment.class); // "Amount": "1e6" -> 1,000,000 drops
+
+// After (v7.0.0): non-standard strings are rejected
+assertThatThrownBy(() -> objectMapper.readValue(json, Payment.class))
+  .isInstanceOf(MismatchedInputException.class);
+
+// Before (v6.x.x): "unavailable" delivered_amount read as zero drops
+CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmount.ofDrops(0)
+
+// After (v7.0.0): "unavailable" delivered_amount is empty
+assertThat(metadata.deliveredAmount()).isEmpty();
 ```
 
 ## Backward Compatibility

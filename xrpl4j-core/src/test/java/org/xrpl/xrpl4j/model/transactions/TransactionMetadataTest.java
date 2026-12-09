@@ -8,6 +8,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
@@ -514,6 +515,46 @@ class TransactionMetadataTest {
   }
 
   @Test
+  void deserializesStringDeliveredAmountAlongsideUnavailableSentinel() throws JsonProcessingException {
+    TransactionMetadata drops = objectMapper.readValue(metadataJson("\"1000000\""), TransactionMetadata.class);
+    assertThat(drops.deliveredAmount().get()).isEqualTo(XrpCurrencyAmount.ofDrops(1000000));
+
+    TransactionMetadata unavailable =
+      objectMapper.readValue(metadataJson("\"unavailable\""), TransactionMetadata.class);
+    assertThat(unavailable.deliveredAmount().isPresent()).isFalse();
+  }
+
+  @Test
+  void deserializesIssuedCurrencyDeliveredAmount() throws JsonProcessingException {
+    String amount =
+      "{\"currency\":\"USD\",\"issuer\":\"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\",\"value\":\"1.5\"}";
+    TransactionMetadata metadata = objectMapper.readValue(metadataJson(amount), TransactionMetadata.class);
+    assertThat(metadata.deliveredAmount().get()).isEqualTo(
+      IssuedCurrencyAmount.builder()
+        .currency("USD")
+        .issuer(Address.of("rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW"))
+        .value("1.5")
+        .build()
+    );
+  }
+
+  @Test
+  void rejectsMalformedDeliveredAmount() {
+    assertThatThrownBy(() -> objectMapper.readValue(metadataJson("\"1e6\""), TransactionMetadata.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("XRP drops amount must be a plain integer string");
+  }
+
+  private static String metadataJson(String deliveredAmountLiteral) {
+    return "{" +
+      "\"AffectedNodes\":[]," +
+      "\"TransactionIndex\":0," +
+      "\"TransactionResult\":\"tesSUCCESS\"," +
+      "\"delivered_amount\":" + deliveredAmountLiteral +
+      "}";
+  }
+
+  @Test
   void testMetadataWithNfTokenOfferDeletedNode() throws JsonProcessingException {
     String json = "{\n" +
       "  \"AffectedNodes\": [\n" +
@@ -602,7 +643,7 @@ class TransactionMetadataTest {
               .value("0.4")
               .build()
           )
-          .flags(NfTokenOfferFlags.BUY_TOKEN)
+          .flags(NfTokenOfferFlags.SELL_NFTOKEN)
           .nfTokenId(NfTokenId.of("00080BB86F12FFF50C3C44827709AA868A910613902F810FA11F9798000000FD"))
           .owner(Address.of("rB3JmRd5m292YjCsCr65tc8dwZz2WN7HQu"))
           .ownerNode("2")

@@ -103,6 +103,8 @@ public class UnsignedByte implements Destroyable {
     Objects.requireNonNull(hex);
     final int highBits = hexDigit(hex.charAt(0)); // <-- first character: the upper 4 bits of the byte.
     final int lowBits = hexDigit(hex.charAt(1)); // <-- second character: the lower 4 bits of the byte.
+    // Shifting left by 4 moves `highBits` into the upper half of the byte (the same as multiplying by 16), leaving the
+    // lower half zero for `lowBits` to fill. E.g., "A7" is (10 << 4) + 7 = 160 + 7 = 167, which is 0xA7.
     return new UnsignedByte((highBits << 4) + lowBits);
   }
 

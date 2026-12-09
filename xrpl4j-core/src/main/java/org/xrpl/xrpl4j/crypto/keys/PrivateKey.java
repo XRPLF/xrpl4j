@@ -158,21 +158,24 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
       "Byte values passed to this constructor must be 32 bytes long, with no prefix."
     );
 
-    // Note: `UnsignedByteArray#toByteArray` will perform a copy, which is what we want in order to enforce
-    // immutability of this PrivateKey (because Java 8 doesn't support immutable byte arrays).
-    final byte[] valueBytes = value.toByteArray(); // <- Always copy to ensure immutability
+    // Copy the supplied bytes so that this PrivateKey shares no state with the caller's `value`, which the caller could
+    // otherwise mutate or destroy after construction.
+    final byte[] valueBytes = value.toByteArray();
+    try {
+      // A secp256k1 private key is a scalar that must be in the range [1, N-1], so reject anything else here instead of
+      // deferring to whichever signing or key-derivation implementation eventually consumes this key. No equivalent
+      // check exists for ed25519 because every 32-byte value is a valid ed25519 private key.
+      if (keyType == KeyType.SECP256K1 && !isValidSecp256k1Scalar(valueBytes)) {
+        throw new IllegalArgumentException(
+          "secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve."
+        );
+      }
 
-    // A secp256k1 private key is a scalar that must be in the range [1, N-1], so reject anything else here instead of
-    // deferring to whichever signing or key-derivation implementation eventually consumes this key. No equivalent check
-    // exists for ed25519 because every 32-byte value is a valid ed25519 private key.
-    if (keyType == KeyType.SECP256K1 && !isValidSecp256k1Scalar(valueBytes)) {
-      Arrays.fill(valueBytes, (byte) 0); // <- Don't leave a copy of the rejected bytes in memory.
-      throw new IllegalArgumentException(
-        "secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve."
-      );
+      this.value = UnsignedByteArray.of(valueBytes); // <- Copies the bytes into its own backing list.
+    } finally {
+      // `valueBytes` is only a working copy, so zero it whether the key was accepted or rejected.
+      Arrays.fill(valueBytes, (byte) 0);
     }
-
-    this.value = UnsignedByteArray.of(valueBytes);
   }
 
   /**

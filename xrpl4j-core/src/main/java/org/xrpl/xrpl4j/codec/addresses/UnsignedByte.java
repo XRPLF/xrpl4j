@@ -116,13 +116,19 @@ public class UnsignedByte implements Destroyable {
    * @throws NumberFormatException if {@code character} is not one of {@code 0-9}, {@code a-f} or {@code A-F}.
    */
   private static int hexDigit(final char character) {
+    // A `char` is a number: its character code. Subtracting one `char` from another gives an `int`, which is the
+    // distance between the two codes. Each range below is contiguous in ASCII, so the distance from the start of a
+    // range is the digit's position in that range.
     if (character >= '0' && character <= '9') {
+      // '0'..'9' are codes 48..57, so e.g. '7' - '0' is 55 - 48 = 7.
       return character - '0';
     }
     if (character >= 'a' && character <= 'f') {
+      // 'a'..'f' are codes 97..102 and stand for 10..15, so e.g. 'c' - 'a' + 10 is 99 - 97 + 10 = 12.
       return character - 'a' + 10;
     }
     if (character >= 'A' && character <= 'F') {
+      // 'A'..'F' are codes 65..70 and also stand for 10..15, so e.g. 'C' - 'A' + 10 is 67 - 65 + 10 = 12.
       return character - 'A' + 10;
     }
     // The offending character is deliberately left out of the message: the input may be secret key material.

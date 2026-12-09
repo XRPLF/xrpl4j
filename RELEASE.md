@@ -43,7 +43,8 @@ Actions tab instead.
 - **Pre-releases**: any version that is not exactly `X.Y.Z`, written as `[major].[minor].[patch]-<suffix>` with a
   suffix of letters, digits, `.` and `-` (for example `7.0.0-rc.6`, `7.0.0-beta1` or the feature release
   `6.0.0-smartescrow.0`). A pre-release can be released from any branch and skips the security team review: it
-  publishes right after the dev-team approval. Because of this, any suffix skips the security review.
+  publishes right after the dev-team approval. Because of this, any suffix skips the security review. Suffixes that
+  Maven treats as a final release or newer (`-ga`, `-final`, `-release`, `-sp`) are rejected.
 - The tag `v[version]` must not already exist, and the branch must not contain the internal Artifactory host name.
 
 ## Starting the workflow

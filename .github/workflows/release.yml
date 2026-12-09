@@ -71,6 +71,12 @@ jobs:
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "❌ pom version must be X.Y.Z or X.Y.Z-<suffix> (letters, digits, '.' and '-' only)." >&2; exit 1
           fi
+          # Maven orders -ga, -final, -release as equal to the plain release and -sp as newer, so such a "pre-release"
+          # could be picked up as a normal release by consumers while skipping the security review. Reject them.
+          SUFFIX="${VERSION#*-}"
+          if [[ "$VERSION" == *-* && "${SUFFIX,,}" =~ ^(ga|final|release|sp)([0-9.-]|$) ]]; then
+            echo "❌ Suffix '-${SUFFIX}' is treated by Maven as a final release (or newer); use X.Y.Z for a stable release or another pre-release suffix such as -rc.1." >&2; exit 1
+          fi
           # A stable release is exactly X.Y.Z. Any other version (X.Y.Z-rc.1, X.Y.Z-beta.2, X.Y.Z-smartescrow.0, ...) is a
           # pre-release: it skips the security team review and needs only the dev team approval.
           if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IS_STABLE_RELEASE=true; else IS_STABLE_RELEASE=false; fi

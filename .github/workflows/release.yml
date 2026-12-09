@@ -100,9 +100,6 @@ jobs:
     uses: ./.github/workflows/workflow.yml
     with:
       git_ref: ${{ needs.input-validate.outputs.release_sha }}
-      skip_codecov: true
-      # Beta/rc releases skip live-network and non-Linux jobs, like xrpl-py/xrpl.js skip network tests for pre-releases
-      skip_network_tests: ${{ needs.input-validate.outputs.is_stable_release != 'true' }}
     secrets: inherit
 
   pre-release:

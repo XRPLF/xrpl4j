@@ -8,11 +8,6 @@ on:
         description: "Release branch to publish (e.g., release/7.0.0). Its pom version must be a non-SNAPSHOT version."
         required: true
         type: string
-      dry_run:
-        description: "Run everything except the Maven Central publish and GitHub release"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -80,8 +75,8 @@ jobs:
           # A stable release is exactly X.Y.Z. Any other version (X.Y.Z-rc.1, X.Y.Z-beta.2, X.Y.Z-smartescrow.0, ...) is a
           # pre-release: it skips the security team review and needs only the dev team approval.
           if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IS_STABLE_RELEASE=true; else IS_STABLE_RELEASE=false; fi
-          if [[ "$IS_STABLE_RELEASE" == "true" && ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
-            echo "❌ Stable releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
+          if [[ ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
+            echo "❌ Releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
           fi
           # Only a 404 means the tag is free; any other API error must stop the run, not read as "no such tag".
           if TAG_OUT="$(gh api "repos/$REPO/git/ref/tags/v${VERSION}" 2>&1)"; then
@@ -386,9 +381,10 @@ jobs:
           RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
           DEV_REVIEWERS: ${{ steps.get_reviewers.outputs.reviewers_dev }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: https://github.com/${{ github.repository }}/commit/${{ needs.input-validate.outputs.release_sha }}
         run: |
           set -euo pipefail
-          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the dev team (${DEV_REVIEWERS}) needs to review the release artifacts and approve/reject the release. (${RUN_URL})"
+          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the dev team (${DEV_REVIEWERS}) needs to review the release artifacts and approve/reject the release. Commit being released: ${COMMIT_URL} (${RUN_URL})"
           curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json; charset=utf-8" \
@@ -422,9 +418,10 @@ jobs:
           SEC_REVIEWERS: ${{ needs.ask_for_dev_team_review.outputs.reviewers_sec }}
           VULN_ART_URL: ${{ needs.pre-release.outputs.vuln_art_url }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: https://github.com/${{ github.repository }}/commit/${{ needs.input-validate.outputs.release_sha }}
         run: |
           set -euo pipefail
-          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the sec reviewer team (${SEC_REVIEWERS}) needs to take the following action:\nReview the vulnerabilities ${VULN_ART_URL} and approve/reject the release. (${RUN_URL})"
+          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the sec reviewer team (${SEC_REVIEWERS}) needs to take the following action:\nReview the vulnerabilities ${VULN_ART_URL} and approve/reject the release.\nCommit being released: ${COMMIT_URL} (${RUN_URL})"
           MSG="$(printf '%b' "$MSG")"
           curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
@@ -601,7 +598,6 @@ jobs:
           ls -l central-bundle-signed.zip
       - name: Upload signed bundle to Maven Central (auto-publish after validation)
         id: central
-        if: ${{ !inputs.dry_run }}
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -642,7 +638,7 @@ jobs:
   github-release:
     name: GitHub Release (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: [input-validate, publish-to-maven-central]
-    if: ${{ !cancelled() && !inputs.dry_run && needs.publish-to-maven-central.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish-to-maven-central.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

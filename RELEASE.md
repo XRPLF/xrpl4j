@@ -38,11 +38,12 @@ Actions tab instead.
   pom. Do not release a `-SNAPSHOT` version.
 - The version on `main` always stays `HEAD-SNAPSHOT`. Release branches are not merged back into `main`, and the
   workflow reads the version from the release branch, never from `main`.
-- **Stable releases**: the version must be exactly `[major].[minor].[patch]` (for example `6.1.0`) and the branch name
-  must start with `release-`, `release/`, `releases-` or `releases/` (for example `releases/v6.1`).
+- **Branch name**: every release, stable or pre-release, must come from a branch whose name starts with `release-`,
+  `release/`, `releases-` or `releases/` (for example `releases/v6.1`).
+- **Stable releases**: the version must be exactly `[major].[minor].[patch]` (for example `6.1.0`).
 - **Pre-releases**: any version that is not exactly `X.Y.Z`, written as `[major].[minor].[patch]-<suffix>` with a
   suffix of letters, digits, `.` and `-` (for example `7.0.0-rc.6`, `7.0.0-beta1` or the feature release
-  `6.0.0-smartescrow.0`). A pre-release can be released from any branch and skips the security team review: it
+  `6.0.0-smartescrow.0`). A pre-release skips the security team review: it
   publishes right after the dev-team approval. Because of this, any suffix skips the security review. Suffixes that
   Maven treats as a final release or newer (`-ga`, `-final`, `-release`, `-sp`) are rejected.
 - The tag `v[version]` must not already exist, and the branch must not contain the internal Artifactory host name.
@@ -52,9 +53,7 @@ Actions tab instead.
 1. In GitHub, open **Actions** → **Release Pipeline** → **Run workflow**.
 2. Choose the `main` branch in "Use workflow from". The workflow refuses to start from any other branch.
 3. Enter the `release_branch` (for example `releases/v6.1`).
-4. Leave `dry_run` unchecked to publish. Check it to rehearse everything except the upload to Maven Central and the
-   GitHub release.
-5. Approve the review steps when asked. The run name shows the version and whether it is a `beta` or `official`
+4. Approve the review steps when asked. The run name shows the version and whether it is a `beta` or `official`
    release.
 
 ## Major/Minor Releases
@@ -74,13 +73,13 @@ Follow these steps to create a new major or minor release.
 
 3. Set the release version, then **commit and push it**.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].0
+   mvn versions:set -DnewVersion=[major].[minor].0 -DgenerateBackupPoms=false
    git commit -am "Set version to [major].[minor].0"
    git push -u origin releases/v[major].[minor]
    ```
    > Example:
    > ```
-   > mvn versions:set -DnewVersion=6.1.0
+   > mvn versions:set -DnewVersion=6.1.0 -DgenerateBackupPoms=false
    > git commit -am "Set version to 6.1.0"
    > git push -u origin releases/v6.1
    > ```
@@ -91,13 +90,13 @@ Follow these steps to create a new major or minor release.
    [Starting the workflow](#starting-the-workflow), and approve the review steps.
 6. When the run has finished, bump the release branch to the next snapshot, then commit and push.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT
+   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT -DgenerateBackupPoms=false
    git commit -am "Bump version to [major].[minor].[patch+1]-SNAPSHOT"
    git push
    ```
    > Example: Bump from `6.1.0` to `6.1.1-SNAPSHOT`.
    > ```
-   > mvn versions:set -DnewVersion=6.1.1-SNAPSHOT
+   > mvn versions:set -DnewVersion=6.1.1-SNAPSHOT -DgenerateBackupPoms=false
    > git commit -am "Bump version to 6.1.1-SNAPSHOT"
    > git push
    > ```
@@ -121,13 +120,13 @@ already be merged or cherry-picked into this branch.
 3. Verify that integration tests executing on `Devnet` pass in GitHub Actions.
 4. Set the release version, then **commit and push it**.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].[patch]
+   mvn versions:set -DnewVersion=[major].[minor].[patch] -DgenerateBackupPoms=false
    git commit -am "Set version to [major].[minor].[patch]"
    git push
    ```
    > Example:
    > ```
-   > mvn versions:set -DnewVersion=6.1.1
+   > mvn versions:set -DnewVersion=6.1.1 -DgenerateBackupPoms=false
    > git commit -am "Set version to 6.1.1"
    > git push
    > ```
@@ -137,13 +136,13 @@ already be merged or cherry-picked into this branch.
 6. When the run has finished, bump the version from `[major].[minor].[patch]` to
    `[major].[minor].[patch+1]-SNAPSHOT`, then commit and push.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT
+   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT -DgenerateBackupPoms=false
    git commit -am "Bump version to [major].[minor].[patch+1]-SNAPSHOT"
    git push
    ```
    > Example: Bump from `6.1.1` to `6.1.2-SNAPSHOT`.
    > ```
-   > mvn versions:set -DnewVersion=6.1.2-SNAPSHOT
+   > mvn versions:set -DnewVersion=6.1.2-SNAPSHOT -DgenerateBackupPoms=false
    > git commit -am "Bump version to 6.1.2-SNAPSHOT"
    > git push
    > ```
@@ -156,9 +155,9 @@ The steps for a release candidate are the same as a major/minor or patch release
 is that the version uses an `-rc.N` suffix instead of a final version number (e.g., `6.1.0-rc.1` instead
 of `6.1.0`). The pipeline treats it as a pre-release (see [Version rules](#version-rules)).
 
-If the changes have not yet been merged into `main`, release the candidate directly from the feature
-branch instead of a release branch: set the `-rc.N` version on that branch, commit and push it, and enter that
-branch as the `release_branch`. The workflow itself is still started from `main`.
+If the changes have not yet been merged into `main`, create a release branch from the feature branch (for example
+`release/6.1.0-rc.1`), set the `-rc.N` version on it, commit and push it, and enter that branch as the
+`release_branch`. The workflow itself is still started from `main`.
 
 ## Verifying a published release
 
@@ -219,7 +218,7 @@ key.
    [Maven Central](https://central.sonatype.com/). This will prompt you to sign the artifacts with your
    private key. **Do not commit this version change.**
    ```
-   mvn versions:set -DnewVersion=[version]
+   mvn versions:set -DnewVersion=[version] -DgenerateBackupPoms=false
    mvn clean deploy -DskipTests -P release
    ```
 

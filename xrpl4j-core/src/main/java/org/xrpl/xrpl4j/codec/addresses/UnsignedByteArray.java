@@ -150,15 +150,21 @@ public class UnsignedByteArray implements Destroyable {
   }
 
   /**
-   * Converts a hex string to an {@link UnsignedByteArray}.
+   * Converts a hex string to an {@link UnsignedByteArray}. Upper-case and lower-case digits are both accepted. A
+   * {@link String} with an odd number of characters is treated as if it had a leading {@code 0}.
    *
    * @param hex A hexadecimal encoded {@link String}.
    *
    * @return The hex value as an {@link UnsignedByteArray}.
+   *
+   * @throws NumberFormatException if {@code hex} contains anything other than the ASCII characters {@code 0-9},
+   *                               {@code a-f} and {@code A-F}.
    */
   public static UnsignedByteArray fromHex(String hex) {
     Objects.requireNonNull(hex);
-    List<UnsignedByte> unsignedBytes = ByteUtils.parse(hex.toUpperCase(Locale.ENGLISH));
+    // Do not upper-case `hex` first: parsing is case-insensitive, and `String.toUpperCase` can change the length of a
+    // String (e.g., U+FB00 becomes "FF"), which would turn one non-hex character into two valid hex digits.
+    List<UnsignedByte> unsignedBytes = ByteUtils.parse(hex);
     return new UnsignedByteArray(unsignedBytes, Ownership.TAKE); // <-- `parse` allocates fresh instances.
   }
 

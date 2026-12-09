@@ -23,7 +23,6 @@ package org.xrpl.xrpl4j.codec.addresses;
 import com.google.common.base.Preconditions;
 import com.google.common.io.BaseEncoding;
 
-import java.math.BigInteger;
 import java.util.Objects;
 import javax.security.auth.Destroyable;
 
@@ -88,17 +87,44 @@ public class UnsignedByte implements Destroyable {
   }
 
   /**
-   * Construct an {@link UnsignedByte} from a hexadecimal {@link String}.
+   * Construct an {@link UnsignedByte} from the first two characters of a hexadecimal {@link String}.
+   *
+   * <p>Only the ASCII characters {@code 0-9}, {@code a-f} and {@code A-F} are accepted. Other characters that
+   * {@link Character#digit(char, int)} treats as digits (e.g., fullwidth or Arabic-Indic digits) are rejected, so that
+   * exactly one {@link String} (ignoring case) decodes to any given byte.
    *
    * @param hex A hexadecimal encoded {@link String}.
    *
    * @return An {@link UnsignedByte}.
+   *
+   * @throws NumberFormatException if either of the first two characters is not an ASCII hexadecimal digit.
    */
   public static UnsignedByte of(final String hex) {
     Objects.requireNonNull(hex);
-    byte highBits = new BigInteger(hex.substring(0, 1), 16).byteValue();
-    byte lowBits = new BigInteger(hex.substring(1, 2), 16).byteValue();
-    return UnsignedByte.of(highBits, lowBits);
+    return new UnsignedByte((hexDigit(hex.charAt(0)) << 4) + hexDigit(hex.charAt(1)));
+  }
+
+  /**
+   * Converts an ASCII hexadecimal digit to its value.
+   *
+   * @param character A {@code char} to convert.
+   *
+   * @return The value of {@code character}, from 0 to 15.
+   *
+   * @throws NumberFormatException if {@code character} is not one of {@code 0-9}, {@code a-f} or {@code A-F}.
+   */
+  private static int hexDigit(final char character) {
+    if (character >= '0' && character <= '9') {
+      return character - '0';
+    }
+    if (character >= 'a' && character <= 'f') {
+      return character - 'a' + 10;
+    }
+    if (character >= 'A' && character <= 'F') {
+      return character - 'A' + 10;
+    }
+    // The offending character is deliberately left out of the message: the input may be secret key material.
+    throw new NumberFormatException("Hex must contain only the ASCII characters 0-9, a-f and A-F.");
   }
 
   /**

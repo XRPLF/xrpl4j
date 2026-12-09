@@ -38,6 +38,9 @@ Version 7.0.0 introduces several breaking changes:
 14. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
     copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
     `getUnsignedBytes()` returns a read-only view.
+15. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
+    `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
+    `A-F`.
 
 ## Breaking Changes
 
@@ -624,6 +627,32 @@ bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
 
 // After (v7.0.0): the list is read-only, so append to the array
 bytes.append(UnsignedByte.of(0x01));
+```
+
+### 15. Hex parsing accepts only ASCII hex digits
+
+`UnsignedByte.of(String)` parsed each digit with `BigInteger`, which accepts every character that Unicode classifies as
+a digit, such as fullwidth `Ａ` (U+FF21) and Arabic-Indic `٣` (U+0663). `UnsignedByteArray.fromHex()` also upper-cased
+its input first, which turned some non-hex characters into hex digits: `ﬀ` (U+FB00) upper-cases to `FF`, so the
+one-character string `"ﬀ"` decoded to the byte `0xFF`.
+
+Both now accept only the ASCII characters `0-9`, `a-f` and `A-F`, and throw `NumberFormatException` for anything else.
+The same applies to everything that parses hex through them: `ByteUtils.parse()`, `BinaryParser.peek()` and
+`BinaryParser.read()`, and so `XrplBinaryCodec.decode()` and the encoding of hex-valued JSON fields. Upper-case,
+lower-case and mixed-case hex is still accepted, and the exception type for invalid hex is unchanged.
+
+The message of the `NumberFormatException` no longer contains the rejected character.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-ASCII digits were accepted
+UnsignedByteArray.fromHex("\uFF21\uFF21"); // 0xAA
+UnsignedByteArray.fromHex("\uFB00");       // 0xFF
+
+// After (v7.0.0): both throw NumberFormatException. Pass ASCII hex.
+UnsignedByteArray.fromHex("AA");
+UnsignedByteArray.fromHex("FF");
 ```
 
 ## Backward Compatibility

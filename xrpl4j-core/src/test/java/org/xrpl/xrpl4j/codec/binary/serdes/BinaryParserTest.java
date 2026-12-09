@@ -263,6 +263,30 @@ class BinaryParserTest {
     assertThat(parser.hasMore()).as("nothing after the sentinel for %d", length).isFalse();
   }
 
+  @Test
+  void readRejectsCharactersThatUpperCaseToHex() {
+    // U+FB00 (LATIN SMALL LIGATURE FF) upper-cases to "FF". Two of them fill one byte's worth of characters, and must
+    // not be read as the two bytes 0xFFFF.
+    final String ligature = "\uFB00"; // <-- LATIN SMALL LIGATURE FF
+    BinaryParser parser = new BinaryParser(ligature + ligature + "00");
+    assertThatThrownBy(() -> parser.read(1)).isInstanceOf(NumberFormatException.class);
+  }
+
+  @Test
+  void readNeverReturnsMoreBytesThanRequested() {
+    BinaryParser parser = new BinaryParser("ffFF00");
+    assertThat(parser.read(2).length()).isEqualTo(2);
+    assertThat(parser.read(1).hexValue()).isEqualTo("00");
+  }
+
+  @Test
+  void peekRejectsNonAsciiDigits() {
+    // FULLWIDTH LATIN CAPITAL LETTER A is a hex digit per Character.digit, but is not ASCII hex.
+    final String fullwidthA = "\uFF21"; // <-- FULLWIDTH LATIN CAPITAL LETTER A
+    assertThatThrownBy(() -> new BinaryParser(fullwidthA + fullwidthA).peek())
+      .isInstanceOf(NumberFormatException.class);
+  }
+
   private static byte[] randomBytes(int length) {
     byte[] bytes = new byte[length];
     new Random(length).nextBytes(bytes); // seeded by length so failures reproduce deterministically

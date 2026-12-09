@@ -346,4 +346,31 @@ public class UnsignedByteArrayTest {
     array.get(0).destroy();
     assertThat(array.hexValue()).isEqualTo("00");
   }
+
+  /////////
+  // Hex parsing: only ASCII hex digits are accepted, and parsing never changes the number of characters.
+  /////////
+
+  @Test
+  void fromHexAcceptsEitherCase() {
+    assertThat(UnsignedByteArray.fromHex("abcdef0123").hexValue()).isEqualTo("ABCDEF0123");
+    assertThat(UnsignedByteArray.fromHex("ABCDEF0123").hexValue()).isEqualTo("ABCDEF0123");
+    assertThat(UnsignedByteArray.fromHex("aBcDeF").hexValue()).isEqualTo("ABCDEF");
+  }
+
+  @Test
+  void fromHexRejectsCharactersThatUpperCaseToHex() {
+    // U+FB00 (LATIN SMALL LIGATURE FF) upper-cases to the two characters "FF". It must not decode as 0xFF.
+    final String ligature = "\uFB00"; // <-- LATIN SMALL LIGATURE FF
+    assertThrows(NumberFormatException.class, () -> UnsignedByteArray.fromHex(ligature));
+    assertThrows(NumberFormatException.class, () -> UnsignedByteArray.fromHex(ligature + ligature));
+    assertThrows(NumberFormatException.class, () -> UnsignedByteArray.fromHex("00" + ligature + "00"));
+  }
+
+  @Test
+  void fromHexRejectsNonAsciiDigits() {
+    assertThrows(NumberFormatException.class, () -> UnsignedByteArray.fromHex("\uFF21\uFF21")); // <-- fullwidth A
+    assertThrows(NumberFormatException.class, () -> UnsignedByteArray.fromHex("\u0663\u0663")); // <-- Arabic-Indic 3
+    assertThrows(NumberFormatException.class, () -> UnsignedByteArray.fromHex("ZZ"));
+  }
 }

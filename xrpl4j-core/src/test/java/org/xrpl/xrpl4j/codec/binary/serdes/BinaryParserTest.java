@@ -121,13 +121,77 @@ class BinaryParserTest {
   }
 
   @Test
-  void readAfterSkipPastEndReportsZeroRemaining() {
+  void readAtEndReportsZeroRemaining() {
     BinaryParser parser = new BinaryParser("00");
-    parser.skip(2);
+    parser.skip(1);
     assertThatThrownBy(() -> parser.read(1))
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("tried to read 1 byte(s) but only 0 remain");
     assertThat(parser.read(0).hexValue()).isEmpty();
+  }
+
+  @Test
+  void peekReturnsNextByteWithoutMovingCursor() {
+    BinaryParser parser = new BinaryParser("AB");
+    assertThat(parser.peek().hexValue()).isEqualTo("AB");
+    assertThat(parser.peek().hexValue()).isEqualTo("AB");
+    assertThat(parser.read(1).hexValue()).isEqualTo("AB");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "00"})
+  void peekAtEndOfBufferThrowsIllegalArgumentException(String hex) {
+    BinaryParser parser = new BinaryParser(hex);
+    parser.skip(parser.size());
+    assertThatThrownBy(parser::peek)
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("tried to peek 1 byte(s) but only 0 remain");
+  }
+
+  @Test
+  void skipToExactEndOfBufferIsAllowed() {
+    BinaryParser parser = new BinaryParser("0011");
+    parser.skip(0);
+    parser.skip(2);
+    assertThat(parser.hasMore()).isFalse();
+    parser.skip(0);
+  }
+
+  @Test
+  void skipPastEndThrowsAndLeavesCursorUnchanged() {
+    BinaryParser parser = new BinaryParser("0011");
+    parser.skip(1);
+    assertThatThrownBy(() -> parser.skip(2))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("tried to skip 2 byte(s) but only 1 remain");
+    assertThat(parser.read(1).hexValue()).isEqualTo("11");
+  }
+
+  @Test
+  void skipNegativeThrowsAndLeavesCursorUnchanged() {
+    BinaryParser parser = new BinaryParser("0011");
+    parser.skip(1);
+    assertThatThrownBy(() -> parser.skip(-1))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("bytesToSkip must not be negative, but was -1");
+    assertThat(parser.read(1).hexValue()).isEqualTo("11");
+  }
+
+  /**
+   * {@code AmountType} peeks the first byte to tell XRP, IOU and MPT amounts apart, and {@code PathType} peeks after
+   * each hop to look for the path separator or the path-set end byte. Input that ends at either point must surface an
+   * {@link IllegalArgumentException}, not a {@link StringIndexOutOfBoundsException}.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "61", // Amount field header with no value
+    "011201" + "0000000000000000000000000000000000000000" // Paths with one account hop, then nothing
+  })
+  void decodeSurfacesTruncationAtPeekAsIllegalArgumentException(String hex) {
+    assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode(hex))
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseInstanceOf(IllegalArgumentException.class)
+      .hasRootCauseMessage("tried to peek 1 byte(s) but only 0 remain");
   }
 
   /**

@@ -180,8 +180,8 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
 
   /**
    * Determines if the supplied bytes, interpreted as an unsigned big-endian integer, are in the range [1, N-1], where N
-   * is the order of the secp256k1 curve. The comparison is done on the bytes directly (instead of via a
-   * {@link java.math.BigInteger}) so that no additional copy of the key material is created.
+   * is the order of the secp256k1 curve. The comparison is done on the bytes directly, against a local copy of N, so
+   * that this class does not depend on BouncyCastle or on the signing packages for its curve parameters.
    *
    * @param scalarBytes A byte array of length {@link #LENGTH}.
    *

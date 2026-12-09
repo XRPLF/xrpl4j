@@ -274,4 +274,19 @@ class Secp256k1Test {
       );
     }
   }
+  /**
+   * The padding functions zero their own working copies of the supplied bytes, but must never modify the caller's
+   * input.
+   */
+  @Test
+  void withZeroPrefixPaddingDoesNotModifyInput() {
+    final byte[] byteArray = new byte[] {(byte) 0x01, (byte) 0x02, (byte) 0x03};
+    assertThat(Secp256k1.withZeroPrefixPadding(byteArray, 5).hexValue()).isEqualTo("0000010203");
+    assertThat(byteArray).containsExactly((byte) 0x01, (byte) 0x02, (byte) 0x03);
+
+    final UnsignedByteArray uba = UnsignedByteArray.fromHex("010203");
+    assertThat(Secp256k1.withZeroPrefixPadding(uba, 5).hexValue()).isEqualTo("0000010203");
+    assertThat(uba.hexValue()).isEqualTo("010203");
+  }
+
 }

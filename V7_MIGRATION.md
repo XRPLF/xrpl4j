@@ -35,10 +35,13 @@ Version 7.0.0 introduces several breaking changes:
 12. **`BinaryParser` rejects VL lengths above 918,744.**
 13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
     `MismatchedInputException` instead of being coerced.
-14. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
+14. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
+    `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
+15. **`Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler.**
+16. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
     copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
     `getUnsignedBytes()` returns a read-only view.
-15. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
+17. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
     `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
     `A-F`.
 
@@ -585,7 +588,57 @@ CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmoun
 assertThat(metadata.deliveredAmount()).isEmpty();
 ```
 
-### 14. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
+### 14. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
+
+`BinaryParser.read(int bytesToRead)` previously threw `IndexOutOfBoundsException` from
+`cursor >= hex.length()` when the cursor had already run past the end of the buffer, and otherwise fell through
+into `peek()` and surfaced a `StringIndexOutOfBoundsException` from `String.substring()` when the requested
+length overran the remaining input. Both paths are now a single up-front check that throws
+`IllegalArgumentException` and names the shortfall:
+
+```
+tried to read <bytesToRead> byte(s) but only <remainingBytes> remain
+```
+
+This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 10 and 12.
+
+A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
+buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
+
+A read that fails the check also leaves the cursor where it was. Previously, a read that overran the
+remaining input moved the cursor past every byte that was left before it threw, so after
+`new BinaryParser("00").read(2)` throws, `hasMore()` now returns `true` where it used to return `false`.
+### 15. `Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler
+
+`Permission` (introduced in `6.1.0-rc.2`, `@Beta`) gains a third concrete subtype, `UnknownPermission`, which holds a
+`PermissionValue` string that xrpl4j does not recognize as either a `TransactionType` or a `GranularPermission`.
+`PermissionDeserializer` now falls back to `UnknownPermission` instead of throwing an `IllegalArgumentException`, so a
+`DelegateSet` transaction or `Delegate` ledger object that references a transaction type newer than the xrpl4j model
+no longer makes the enclosing transaction or metadata unparseable. `PermissionSerializer` writes the raw value back
+unchanged.
+
+To make that third case exhaustive, `Permission.handle()` and `Permission.map()` now require a third `Consumer` or
+`Function` for `UnknownPermission`. Two-argument calls no longer compile.
+// Before (v6.x.x): destroying a slice wiped those bytes in the parent
+keyBytes.slice(0, 16).destroy();
+
+// After (v7.0.0): a slice is a copy, so destroy the parent itself
+keyBytes.destroy();
+
+// Before (v6.x.x): a write through a slice changed the parent
+buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
+
+// After (v7.0.0): write to the parent at the absolute index
+buffer.set(4, UnsignedByte.of(0x01));
+
+// Before (v6.x.x): elements could be added through the backing list
+bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
+
+// After (v7.0.0): the list is read-only, so append to the array
+bytes.append(UnsignedByte.of(0x01));
+```
+
+### 16. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
 
 `UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
 given, so destroying one array could zero bytes that another array, or a shared constant such as
@@ -610,26 +663,25 @@ that byte in the array. The elements of the `getUnsignedBytes()` view are the ar
 **Migration:**
 
 ```java
-// Before (v6.x.x): destroying a slice wiped those bytes in the parent
-keyBytes.slice(0, 16).destroy();
+// Before (v6.x.x):
+try {
+  parser.read(n);
+} catch (IndexOutOfBoundsException e) {
+  // handle truncated input
+}
 
-// After (v7.0.0): a slice is a copy, so destroy the parent itself
-keyBytes.destroy();
-
-// Before (v6.x.x): a write through a slice changed the parent
-buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
-
-// After (v7.0.0): write to the parent at the absolute index
-buffer.set(4, UnsignedByte.of(0x01));
-
-// Before (v6.x.x): elements could be added through the backing list
-bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
-
-// After (v7.0.0): the list is read-only, so append to the array
-bytes.append(UnsignedByte.of(0x01));
+// After (v7.0.0):
+try {
+  parser.read(n);
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
 ```
 
-### 15. Hex parsing accepts only ASCII hex digits
+Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
+should also switch to `IllegalArgumentException`.
+
+### 17. Hex parsing accepts only ASCII hex digits
 
 `UnsignedByte.of(String)` parsed each digit with `BigInteger`, which accepts every character that Unicode classifies as
 a digit, such as fullwidth `Ａ` (U+FF21) and Arabic-Indic `٣` (U+0663). `UnsignedByteArray.fromHex()` also upper-cased
@@ -646,6 +698,36 @@ The message of the `NumberFormatException` no longer contains the rejected chara
 **Migration:**
 
 ```java
+// Before (v6.1.0-rc.2)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value()
+);
+
+// After (v7.0.0)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ },
+  unknownPermission -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value(),
+  unknownPermission -> unknownPermission.value()
+);
+```
+
+If you previously caught the deserialization exception to detect an unrecognized permission, dispatch on
+`UnknownPermission` instead. Note that `DelegateSet` still rejects an `UnknownPermission` whose value parses as an
+integer, so an unknown permission cannot be used to encode a numeric permission code that bypasses the name-based
+validation.
+
 // Before (v6.x.x): non-ASCII digits were accepted
 UnsignedByteArray.fromHex("\uFF21\uFF21"); // 0xAA
 UnsignedByteArray.fromHex("\uFB00");       // 0xFF

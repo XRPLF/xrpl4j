@@ -110,10 +110,21 @@ public class BinaryParser {
    * @param bytesToRead An int representing the number of bytes to read.
    *
    * @return An {@link UnsignedByteArray}.
+   *
+   * @throws IllegalArgumentException if {@code bytesToRead} is larger than the number of bytes that remain. The
+   *                                  cursor does not move in that case.
    */
   public UnsignedByteArray read(int bytesToRead) {
-    if (cursor >= hex.length()) {
-      throw new IndexOutOfBoundsException("cursor moved past end of buffer");
+    int remainingBytes = Math.max(0, (hex.length() - cursor) / BYTE_HEX_LENGTH);
+    if (bytesToRead > remainingBytes) {
+      throw new IllegalArgumentException(
+        "tried to read " + bytesToRead + " byte(s) but only " + remainingBytes + " remain"
+      );
+    }
+    if (bytesToRead <= 0) {
+      // Nothing to read. Returning here also keeps `substring` below from throwing when the cursor has been skipped
+      // past the end of the buffer.
+      return UnsignedByteArray.empty();
     }
     // `fromHex` allocates each `UnsignedByte` exactly once. Building a `List` here and handing it to the public
     // `UnsignedByteArray` constructor would allocate every byte twice, because that constructor defensively copies.

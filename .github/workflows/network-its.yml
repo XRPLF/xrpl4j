@@ -11,16 +11,6 @@ on:
     - cron: '0 7 */4 * *'
   # Adds a "Run workflow" button on the Actions tab, to run against any branch on demand.
   workflow_dispatch:
-  # Lets the release pipeline run these tests as a gate on the commit being released. The calling
-  # job must grant `contents: read`, `actions: read` and `issues: write`: GitHub rejects a called
-  # workflow whose jobs ask for more than the caller has, even for a job that ends up skipped (as
-  # report_failure is on anything but a scheduled run).
-  workflow_call:
-    inputs:
-      git_ref:
-        description: "Git ref to test (defaults to the triggering ref)"
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -34,8 +24,6 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.git_ref }}
       # Set up Java 8
       - name: Set up JDK 8
         uses: actions/setup-java@v5
@@ -51,8 +39,6 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.git_ref }}
       # Set up Java 8
       - name: Set up JDK 8
         uses: actions/setup-java@v5
@@ -68,8 +54,6 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.git_ref }}
       # Set up Java 26; required for Clio's TLS certificates to be honored by ITs
       - name: Set up JDK 26
         uses: actions/setup-java@v5
@@ -109,8 +93,6 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.git_ref }}
       - name: Set up JDK ${{ matrix.java }}
         uses: actions/setup-java@v5
         with:

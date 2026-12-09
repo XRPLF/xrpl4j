@@ -8,11 +8,6 @@ on:
         description: "Release branch to publish (e.g., release/7.0.0). Its pom version must be a non-SNAPSHOT version."
         required: true
         type: string
-      dry_run:
-        description: "Run everything except the Maven Central publish and GitHub release"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -31,8 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       package_version: ${{ steps.version.outputs.version }}
-      is_beta_release: ${{ steps.version.outputs.is_beta }}
-      skip_sec_review: ${{ steps.version.outputs.skip_sec_review }}
+      is_stable_release: ${{ steps.version.outputs.is_stable_release }}
       release_sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -72,19 +66,23 @@ jobs:
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "❌ pom version must be X.Y.Z or X.Y.Z-<suffix> (letters, digits, '.' and '-' only)." >&2; exit 1
           fi
-          if [[ "$VERSION" =~ (rc|alpha|beta) ]]; then IS_BETA=true; else IS_BETA=false; fi
-          if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "❌ Stable version must be X.Y.Z (got '$VERSION'). Use an rc/alpha/beta suffix for pre-releases." >&2; exit 1
+          # Maven orders -ga, -final, -release as equal to the plain release and -sp as newer, so such a "pre-release"
+          # could be picked up as a normal release by consumers while skipping the security review. Reject them.
+          SUFFIX="${VERSION#*-}"
+          if [[ "$VERSION" == *-* && "${SUFFIX,,}" =~ ^(ga|final|release|sp)([0-9.-]|$) ]]; then
+            echo "❌ Suffix '-${SUFFIX}' is treated by Maven as a final release (or newer); use X.Y.Z for a stable release or another pre-release suffix such as -rc.1." >&2; exit 1
           fi
-          # The security team review is skipped only for a real prerelease (X.Y.Z-<suffix>). A version that merely
-          # contains rc/alpha/beta but is not of that form still goes through the full review.
-          SKIP_SEC_REVIEW=false
-          if [[ "$IS_BETA" == "true" && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$ ]]; then SKIP_SEC_REVIEW=true; fi
-          if [[ "$IS_BETA" != "true" && ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
-            echo "❌ Stable releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
+          # A stable release is exactly X.Y.Z. Any other version (X.Y.Z-rc.1, X.Y.Z-beta.2, X.Y.Z-smartescrow.0, ...) is a
+          # pre-release: it skips the security team review and needs only the dev team approval.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IS_STABLE_RELEASE=true; else IS_STABLE_RELEASE=false; fi
+          if [[ ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
+            echo "❌ Releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
           fi
-          if gh api "repos/$REPO/git/ref/tags/v${VERSION}" >/dev/null 2>&1; then
+          # Only a 404 means the tag is free; any other API error must stop the run, not read as "no such tag".
+          if TAG_OUT="$(gh api "repos/$REPO/git/ref/tags/v${VERSION}" 2>&1)"; then
             echo "❌ Tag v${VERSION} already exists." >&2; exit 1
+          elif ! grep -q 'HTTP 404' <<< "$TAG_OUT"; then
+            echo "❌ Could not check whether tag v${VERSION} exists: $TAG_OUT" >&2; exit 1
           fi
           if grep -R --exclude-dir=.git --exclude-dir=.github "artifactory.ops.ripple.com" .; then
             echo "❌ Internal Artifactory URL found" >&2; exit 1
@@ -93,23 +91,19 @@ jobs:
           # so a push to the release branch while the run waits for approvals cannot change what is tested or tagged.
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "is_beta=$IS_BETA" >> "$GITHUB_OUTPUT"
-          echo "skip_sec_review=$SKIP_SEC_REVIEW" >> "$GITHUB_OUTPUT"
-          echo "Detected version: $VERSION (beta=$IS_BETA, skip_sec_review=$SKIP_SEC_REVIEW) at $(git rev-parse HEAD)"
+          echo "is_stable_release=$IS_STABLE_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $VERSION (stable=$IS_STABLE_RELEASE) at $(git rev-parse HEAD)"
 
   ci-tests:
-    name: CI build and tests (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: CI build and tests (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: input-validate
     uses: ./.github/workflows/workflow.yml
     with:
       git_ref: ${{ needs.input-validate.outputs.release_sha }}
-      skip_codecov: true
-      # Beta/rc releases skip live-network and non-Linux jobs, like xrpl-py/xrpl.js skip network tests for pre-releases
-      skip_network_tests: ${{ needs.input-validate.outputs.is_beta_release == 'true' }}
     secrets: inherit
 
   pre-release:
-    name: Build, SBOM and vulnerability scan (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: Build, SBOM and vulnerability scan (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: [input-validate, ci-tests]
     if: ${{ !cancelled() && needs.input-validate.result == 'success' && needs.ci-tests.result == 'success' }}
     runs-on: ubuntu-latest
@@ -118,10 +112,8 @@ jobs:
       id-token: write
       attestations: write
       issues: write
-      pull-requests: write
     outputs:
       vuln_art_url: ${{ steps.vuln_art.outputs.art_url }}
-      release_pr_url: ${{ steps.release_pr.outputs.pr_url }}
     env:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
       OWASP_TOKEN: ${{ secrets.OWASP_TOKEN }}
@@ -130,33 +122,11 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ needs.input-validate.outputs.release_sha }}
-      - name: Create draft PR from release branch to main (stable only)
-        id: release_pr
-        if: ${{ needs.input-validate.outputs.is_beta_release != 'true' }}
-        # Needs the repo setting "Allow GitHub Actions to create and approve pull requests". If it is off, the release
-        # still goes ahead and the PR has to be opened by hand (see RELEASE.md).
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
-        run: |
-          set -euo pipefail
-          OWNER="${REPO%%/*}"
-          EXISTING="$(gh api "/repos/$REPO/pulls?state=open&base=main&head=${OWNER}:${RELEASE_BRANCH}" --jq '.[0].html_url // empty')"
-          if [[ -n "$EXISTING" ]]; then
-            echo "ℹ️ PR already exists: $EXISTING"
-            echo "pr_url=$EXISTING" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          PR_URL="$(gh pr create --repo "$REPO" --draft --base main --head "$RELEASE_BRANCH" \
-            --title "Release ${PACKAGE_VERSION}: ${RELEASE_BRANCH} → main" \
-            --body "Automated PR for release **${PACKAGE_VERSION}**. Workflow run: https://github.com/${REPO}/actions/runs/${{ github.run_id }}")"
-          echo "Created PR: $PR_URL"
-          echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
       # JDK 8 = the lowest version the pom targets (source/target 1.8), so the release jars cannot pick up newer JDK APIs.
       # The runner image has no JDK 8, so it is downloaded; that download occasionally fails ("gzip: stdin: not in gzip
       # format"), so try once more before failing the job.
+      # No Maven cache here on purpose: the files built in this job are attested and signed, so they are built from
+      # dependencies resolved from Central, not from a cache that other workflows can write.
       - name: Set up JDK 8
         id: java_first_try
         continue-on-error: true
@@ -164,24 +134,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '8'
-          cache: maven
       - name: Set up JDK 8 (retry)
         if: ${{ steps.java_first_try.outcome == 'failure' }}
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '8'
-          cache: maven
       # Build ONCE here: the files in this bundle are attested below and later published unchanged (only signed).
       # `install` does not run the Central publishing plugin (bound to `deploy`), so no Central credentials are needed here.
       # The xrpl4j-mpt-crypto module downloads its native libraries from a GitHub release during the build; that download
-      # occasionally times out, so try the build up to 3 times before failing the job.
+      # occasionally times out, and Maven Central answers 429 (Too Many Requests) when a runner is rate limited, which
+      # lasts minutes. So try the build up to 3 times, waiting 1 and then 3 minutes in between, before failing the job.
       - name: Build unsigned artifacts (no signing, no upload)
         run: |
+          waits=(60 180)
           for attempt in 1 2 3; do
             if mvn -B clean install -Prelease -DskipTests -Dgpg.skip=true; then exit 0; fi
             echo "::warning::Maven build failed (attempt $attempt of 3)"
-            [ "$attempt" -lt 3 ] && sleep 20
+            if [ "$attempt" -lt 3 ]; then sleep "${waits[$((attempt-1))]}"; fi
           done
           exit 1
       - name: Collect artifacts into a Maven Central bundle
@@ -302,7 +272,7 @@ jobs:
     env:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
       ENV_DEV_NAME: "first-review"
-      ENV_SEC_NAME: ${{ needs.input-validate.outputs.skip_sec_review == 'true' && 'beta-release' || 'official-release' }}
+      ENV_SEC_NAME: ${{ needs.input-validate.outputs.is_stable_release != 'true' && 'beta-release' || 'official-release' }}
     steps:
       - name: Get reviewers
         id: get_reviewers
@@ -408,13 +378,10 @@ jobs:
           RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
           DEV_REVIEWERS: ${{ steps.get_reviewers.outputs.reviewers_dev }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PR_URL: ${{ needs.pre-release.outputs.release_pr_url }}
+          COMMIT_URL: https://github.com/${{ github.repository }}/commit/${{ needs.input-validate.outputs.release_sha }}
         run: |
           set -euo pipefail
-          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the dev team (${DEV_REVIEWERS}) needs to review the release artifacts and approve/reject the release. (${RUN_URL})"
-          if [ -n "${PR_URL}" ]; then
-            MSG="${MSG}"$'\n'"Release PR (draft, release branch -> main; do not merge before the release is published): ${PR_URL}"
-          fi
+          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the dev team (${DEV_REVIEWERS}) needs to review the release artifacts and approve/reject the release. Commit being released: ${COMMIT_URL} (${RUN_URL})"
           curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
             -H "Content-Type: application/json; charset=utf-8" \
@@ -435,8 +402,8 @@ jobs:
   ask_for_sec_team_review:
     name: Request security team review
     needs: [input-validate, pre-release, first_review, ask_for_dev_team_review]
-    # Skipped for a prerelease (see skip_sec_review), which needs the dev team approval alone.
-    if: ${{ !cancelled() && needs.input-validate.outputs.skip_sec_review != 'true' && needs.pre-release.result == 'success' && needs.first_review.result == 'success' }}
+    # Skipped for a prerelease (a version that is not X.Y.Z), which needs the dev team approval alone.
+    if: ${{ !cancelled() && needs.input-validate.outputs.is_stable_release == 'true' && needs.pre-release.result == 'success' && needs.first_review.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Notify Slack
@@ -448,9 +415,10 @@ jobs:
           SEC_REVIEWERS: ${{ needs.ask_for_dev_team_review.outputs.reviewers_sec }}
           VULN_ART_URL: ${{ needs.pre-release.outputs.vuln_art_url }}
           RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: https://github.com/${{ github.repository }}/commit/${{ needs.input-validate.outputs.release_sha }}
         run: |
           set -euo pipefail
-          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the sec reviewer team (${SEC_REVIEWERS}) needs to take the following action:\nReview the vulnerabilities ${VULN_ART_URL} and approve/reject the release. (${RUN_URL})"
+          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the sec reviewer team (${SEC_REVIEWERS}) needs to take the following action:\nReview the vulnerabilities ${VULN_ART_URL} and approve/reject the release.\nCommit being released: ${COMMIT_URL} (${RUN_URL})"
           MSG="$(printf '%b' "$MSG")"
           curl -sS -X POST https://slack.com/api/chat.postMessage \
             -H "Authorization: Bearer $SLACK_TOKEN" \
@@ -459,14 +427,14 @@ jobs:
             | jq -er '.ok' >/dev/null
 
   publish-to-maven-central:
-    name: Publish to Maven Central (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: Publish to Maven Central (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: [input-validate, pre-release, first_review, ask_for_sec_team_review]
     # Every release needs the dev team approval. It also needs the security team request to have gone out, unless
     # that review is skipped for a prerelease.
     if: >-
       ${{ !cancelled() && needs.pre-release.result == 'success' && needs.first_review.result == 'success' &&
         (needs.ask_for_sec_team_review.result == 'success' ||
-          (needs.input-validate.outputs.skip_sec_review == 'true' && needs.ask_for_sec_team_review.result == 'skipped')) }}
+          (needs.input-validate.outputs.is_stable_release != 'true' && needs.ask_for_sec_team_review.result == 'skipped')) }}
     runs-on: ubuntu-latest
     # The Central wait alone is up to 25 minutes, after the download, verification and signing steps; a shorter job
     # timeout could kill the job after the (irreversible) upload.
@@ -476,7 +444,7 @@ jobs:
     # official-release requires the security team's approval. beta-release must have no required reviewers, so a
     # prerelease publishes right after the dev team approval.
     environment:
-      name: ${{ needs.input-validate.outputs.skip_sec_review == 'true' && 'beta-release' || 'official-release' }}
+      name: ${{ needs.input-validate.outputs.is_stable_release != 'true' && 'beta-release' || 'official-release' }}
       url: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
     permissions:
       contents: read
@@ -490,13 +458,22 @@ jobs:
       - name: Re-check version format before publishing
         env:
           VERSION: ${{ needs.input-validate.outputs.package_version }}
-          IS_BETA: ${{ needs.input-validate.outputs.is_beta_release }}
+          IS_STABLE_RELEASE: ${{ needs.input-validate.outputs.is_stable_release }}
         run: |
-          if [[ "$IS_BETA" != "true" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "❌ Stable version must be X.Y.Z (got '$VERSION')." >&2; exit 1
+          # The stable flag decides whether the security review is skipped, so it must match the version exactly.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then EXPECTED=true; else EXPECTED=false; fi
+          if [[ "$IS_STABLE_RELEASE" != "$EXPECTED" ]]; then
+            echo "❌ Stable flag ($IS_STABLE_RELEASE) does not match version '$VERSION'." >&2; exit 1
           fi
-      # This job signs and uploads files that were already built and attested; it never runs Maven,
-      # so it needs neither a checkout nor a JDK (fewer downloads that can fail after the approvals).
+      # This job signs and uploads files that were already built and attested; it never runs Maven, so it needs no JDK
+      # (fewer downloads that can fail after the approvals). It checks out only the hash-locked requirements for
+      # sigstore, from the commit this workflow runs from (main), not from the release branch. This must come before
+      # the artifact download: a checkout into a non-empty directory can remove what is already there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/requirements
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: maven-central-bundle
@@ -511,7 +488,9 @@ jobs:
           unzip -q dl/central-bundle.zip -d bundle
           n=0
           while IFS= read -r f; do
-            gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null \
+            # the attestation must come from release.yml as run from main (the only ref the workflow accepts)
+            gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" \
+              --source-ref refs/heads/main >/dev/null \
               || { echo "❌ No valid build provenance for $f" >&2; exit 1; }
             n=$((n+1))
           done < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \))
@@ -539,8 +518,10 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # This job holds an OIDC token, so install only exact, hash-checked packages (no unpinned dependency can run).
+          python3 -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
           python3 -m venv /tmp/sigstore-venv
-          /tmp/sigstore-venv/bin/pip install -q sigstore==4.6.0
+          /tmp/sigstore-venv/bin/pip install -q --require-hashes -r .github/requirements/sigstore.txt
           mapfile -t files < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \) | sort)
           [[ "${#files[@]}" -gt 0 ]] || { echo "❌ nothing to sign" >&2; exit 1; }
           # writes <file>.sigstore.json next to each file; Central validates these on upload
@@ -614,7 +595,6 @@ jobs:
           ls -l central-bundle-signed.zip
       - name: Upload signed bundle to Maven Central (auto-publish after validation)
         id: central
-        if: ${{ !inputs.dry_run }}
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
@@ -632,7 +612,7 @@ jobs:
           LAST_STATE=""
           while (( SECONDS < deadline )); do
             # The upload above cannot be undone, so one failed status request must not fail the job: keep polling.
-            RESP="$(curl -fsS -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID" || true)"
+            RESP="$(curl -fsS --max-time 30 -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID" || true)"
             STATE=""
             if [[ -n "$RESP" ]]; then STATE="$(jq -r '.deploymentState // empty' <<< "$RESP" 2>/dev/null || true)"; fi
             echo "state=$STATE"
@@ -653,15 +633,15 @@ jobs:
           echo "❌ Timed out waiting for Central (last state: ${LAST_STATE:-unknown}); the deployment may need a manual check on central.sonatype.com (id $ID)" >&2; exit 1
 
   github-release:
-    name: GitHub Release (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_beta_release == 'true' && 'beta' || 'official' }})
+    name: GitHub Release (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
     needs: [input-validate, publish-to-maven-central]
-    if: ${{ !cancelled() && !inputs.dry_run && needs.publish-to-maven-central.result == 'success' }}
+    if: ${{ !cancelled() && needs.publish-to-maven-central.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
-      IS_BETA_RELEASE: ${{ needs.input-validate.outputs.is_beta_release }}
+      IS_STABLE_RELEASE: ${{ needs.input-validate.outputs.is_stable_release }}
       CENTRAL_STATE: ${{ needs.publish-to-maven-central.outputs.central_state }}
       SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
     steps:
@@ -679,8 +659,8 @@ jobs:
           tag_name: v${{ env.PACKAGE_VERSION }}
           target_commitish: ${{ needs.input-validate.outputs.release_sha }}
           generate_release_notes: true
-          prerelease: ${{ env.IS_BETA_RELEASE == 'true' }}
-          make_latest: ${{ env.IS_BETA_RELEASE != 'true' }}
+          prerelease: ${{ env.IS_STABLE_RELEASE != 'true' }}
+          make_latest: ${{ env.IS_STABLE_RELEASE == 'true' }}
           files: |
             dist/**
             sbom/**

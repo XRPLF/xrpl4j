@@ -12,14 +12,13 @@ You commit the release version on a release branch, then start the workflow agai
 
 1. **Validate**: reads the version from the root `pom.xml` of the release branch and stops the run if it is wrong
    (see [Version rules](#version-rules)).
-2. **CI tests**: runs the full CI suite on the release branch. For pre-releases (rc/alpha/beta) the live-network jobs
-   (Devnet, Testnet, Clio) and the macOS/Windows jobs are skipped.
+2. **CI tests**: runs the full CI suite on the release branch, for every release type. Tests for a network that is not
+   available must be disabled in the source of the release branch.
 3. **Build, SBOM and scan**: builds the jars once, attests their build provenance, generates a CycloneDX SBOM and scans
-   it for CRITICAL/HIGH vulnerabilities. A GitHub issue labelled `security` is opened if any are found. Stable releases
-   also open a draft PR from the release branch to `main`.
+   it for CRITICAL/HIGH vulnerabilities. A GitHub issue labelled `security` is opened if any are found.
 4. **Reviews**: a dev-team approval (`first-review` environment). A stable release then also asks the security team
-   (`#ripplex-security`) to review and waits for the approval in `official-release`. A pre-release (`X.Y.Z-<suffix>`
-   with rc/alpha/beta) skips the security review: it publishes right after the dev-team approval, in the `beta-release`
+   (`#ripplex-security`) to review and waits for the approval in `official-release`. A pre-release (`X.Y.Z-<suffix>`,
+   for example `-rc.1`, `-beta.2` or `-smartescrow.0`) skips the security review: it publishes right after the dev-team approval, in the `beta-release`
    environment, which must have no required reviewers.
 5. **Publish**: verifies the provenance of the built files and that the bundle holds only the validated version, signs
    the files with the release GPG key and with Sigstore, uploads one bundle to Maven Central and waits for Central to
@@ -29,6 +28,22 @@ You commit the release version on a release branch, then start the workflow agai
 6. **GitHub release**: creates the tag `v[version]` on the release branch with generated release notes, the jars and the
    SBOM attached. Pre-releases are marked as pre-release; stable releases are marked as latest.
 
+### If the publish job fails after the upload
+
+If Central accepted the bundle but the job then failed (for example every status request failed), the version may
+already be published, and a published version is permanent. **Do not start a new run for the same version.**
+
+1. Check the deployment on [central.sonatype.com](https://central.sonatype.com/) (Deployments) or look for the version
+   on `https://repo1.maven.org/maven2/` under the group path.
+2. If it is published or still publishing, create the missing tag and GitHub release by hand from the commit the run
+   validated. The commit is in the "Validate release inputs" job log ("Detected version: ... at <sha>"). Download
+   the `maven-distributions` and `sbom` artifacts of the run and attach them:
+   ```
+   gh release create v[version] --target <sha> --generate-notes dist/* sbom.json
+   ```
+   Add `--prerelease` for a pre-release, or `--latest` for a stable release.
+3. If Central rejected the bundle (state `FAILED`), nothing was published: fix the cause and start a new run.
+
 Published versions on Maven Central are immutable. If a run fails before step 5 nothing has been published and you can
 start a new run. **Runs cannot be re-run** (the publish job refuses a second attempt); always start a new run from the
 Actions tab instead.
@@ -37,13 +52,16 @@ Actions tab instead.
 
 - The release version is set **on the release branch** and **committed** there, because the workflow reads it from the
   pom. Do not release a `-SNAPSHOT` version.
-- After a stable release the release branch is merged into `main` (see
-  [Merging a stable release into main](#merging-a-stable-release-into-main)), so `main` carries the version of the
-  release branch from then on. The workflow reads the version from the release branch, never from `main`.
-- **Stable releases**: the version must be exactly `[major].[minor].[patch]` (for example `6.1.0`) and the branch name
-  must start with `release-`, `release/`, `releases-` or `releases/` (for example `releases/v6.1`).
-- **Pre-releases**: a version that contains `rc`, `alpha` or `beta` (for example `7.0.0-rc.6`) is treated as a
-  pre-release. It can be released from any branch.
+- The version on `main` always stays `HEAD-SNAPSHOT`. Release branches are not merged back into `main`, and the
+  workflow reads the version from the release branch, never from `main`.
+- **Branch name**: every release, stable or pre-release, must come from a branch whose name starts with `release-`,
+  `release/`, `releases-` or `releases/` (for example `releases/v6.1`).
+- **Stable releases**: the version must be exactly `[major].[minor].[patch]` (for example `6.1.0`).
+- **Pre-releases**: any version that is not exactly `X.Y.Z`, written as `[major].[minor].[patch]-<suffix>` with a
+  suffix of letters, digits, `.` and `-` (for example `7.0.0-rc.6`, `7.0.0-beta1` or the feature release
+  `6.0.0-smartescrow.0`). A pre-release skips the security team review: it
+  publishes right after the dev-team approval. Because of this, any suffix skips the security review. Suffixes that
+  Maven treats as a final release or newer (`-ga`, `-final`, `-release`, `-sp`) are rejected.
 - The tag `v[version]` must not already exist, and the branch must not contain the internal Artifactory host name.
 
 ## Starting the workflow
@@ -51,9 +69,7 @@ Actions tab instead.
 1. In GitHub, open **Actions** → **Release Pipeline** → **Run workflow**.
 2. Choose the `main` branch in "Use workflow from". The workflow refuses to start from any other branch.
 3. Enter the `release_branch` (for example `releases/v6.1`).
-4. Leave `dry_run` unchecked to publish. Check it to rehearse everything except the upload to Maven Central and the
-   GitHub release.
-5. Approve the review steps when asked. The run name shows the version and whether it is a `beta` or `official`
+4. Approve the review steps when asked. The run name shows the version and whether it is a `beta` or `official`
    release.
 
 ## Major/Minor Releases
@@ -73,13 +89,13 @@ Follow these steps to create a new major or minor release.
 
 3. Set the release version, then **commit and push it**.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].0
+   mvn versions:set -DnewVersion=[major].[minor].0 -DgenerateBackupPoms=false
    git commit -am "Set version to [major].[minor].0"
    git push -u origin releases/v[major].[minor]
    ```
    > Example:
    > ```
-   > mvn versions:set -DnewVersion=6.1.0
+   > mvn versions:set -DnewVersion=6.1.0 -DgenerateBackupPoms=false
    > git commit -am "Set version to 6.1.0"
    > git push -u origin releases/v6.1
    > ```
@@ -90,20 +106,18 @@ Follow these steps to create a new major or minor release.
    [Starting the workflow](#starting-the-workflow), and approve the review steps.
 6. When the run has finished, bump the release branch to the next snapshot, then commit and push.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT
+   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT -DgenerateBackupPoms=false
    git commit -am "Bump version to [major].[minor].[patch+1]-SNAPSHOT"
    git push
    ```
    > Example: Bump from `6.1.0` to `6.1.1-SNAPSHOT`.
    > ```
-   > mvn versions:set -DnewVersion=6.1.1-SNAPSHOT
+   > mvn versions:set -DnewVersion=6.1.1-SNAPSHOT -DgenerateBackupPoms=false
    > git commit -am "Bump version to 6.1.1-SNAPSHOT"
    > git push
    > ```
 
 7. Review the generated release notes on the GitHub release `v[major].[minor].0` and edit them if needed.
-8. Merge the draft PR into `main` as described in
-   [Merging a stable release into main](#merging-a-stable-release-into-main).
 
 ## Patch Releases
 
@@ -122,13 +136,13 @@ already be merged or cherry-picked into this branch.
 3. Verify that integration tests executing on `Devnet` pass in GitHub Actions.
 4. Set the release version, then **commit and push it**.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].[patch]
+   mvn versions:set -DnewVersion=[major].[minor].[patch] -DgenerateBackupPoms=false
    git commit -am "Set version to [major].[minor].[patch]"
    git push
    ```
    > Example:
    > ```
-   > mvn versions:set -DnewVersion=6.1.1
+   > mvn versions:set -DnewVersion=6.1.1 -DgenerateBackupPoms=false
    > git commit -am "Set version to 6.1.1"
    > git push
    > ```
@@ -138,31 +152,18 @@ already be merged or cherry-picked into this branch.
 6. When the run has finished, bump the version from `[major].[minor].[patch]` to
    `[major].[minor].[patch+1]-SNAPSHOT`, then commit and push.
    ```
-   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT
+   mvn versions:set -DnewVersion=[major].[minor].[patch+1]-SNAPSHOT -DgenerateBackupPoms=false
    git commit -am "Bump version to [major].[minor].[patch+1]-SNAPSHOT"
    git push
    ```
    > Example: Bump from `6.1.1` to `6.1.2-SNAPSHOT`.
    > ```
-   > mvn versions:set -DnewVersion=6.1.2-SNAPSHOT
+   > mvn versions:set -DnewVersion=6.1.2-SNAPSHOT -DgenerateBackupPoms=false
    > git commit -am "Bump version to 6.1.2-SNAPSHOT"
    > git push
    > ```
 
 7. Review the generated release notes on the GitHub release `v[major].[minor].[patch]`.
-8. Merge the draft PR into `main` as described in
-   [Merging a stable release into main](#merging-a-stable-release-into-main).
-
-## Merging a stable release into main
-
-After a stable release, the pipeline has opened a draft PR from the release branch to `main`. Merge it so that `main`
-contains the release version and the fixes made on the release branch.
-
-1. Finish the release first, including the bump to the next `-SNAPSHOT` version on the release branch (step 6 above).
-   The PR then brings `main` to that next snapshot version.
-2. Mark the draft PR ready for review, get it approved and merge it. Resolve any conflicts in `pom.xml` files in favour
-   of the release branch version.
-3. Pre-releases (rc/alpha/beta) do not open a PR and are not merged into `main` unless their branch is merged as normal.
 
 ## Release Candidates
 
@@ -170,9 +171,9 @@ The steps for a release candidate are the same as a major/minor or patch release
 is that the version uses an `-rc.N` suffix instead of a final version number (e.g., `6.1.0-rc.1` instead
 of `6.1.0`). The pipeline treats it as a pre-release (see [Version rules](#version-rules)).
 
-If the changes have not yet been merged into `main`, release the candidate directly from the feature
-branch instead of a release branch: set the `-rc.N` version on that branch, commit and push it, and enter that
-branch as the `release_branch`. The workflow itself is still started from `main`.
+If the changes have not yet been merged into `main`, create a release branch from the feature branch (for example
+`release/6.1.0-rc.1`), set the `-rc.N` version on it, commit and push it, and enter that branch as the
+`release_branch`. The workflow itself is still started from `main`.
 
 ## Verifying a published release
 
@@ -200,14 +201,16 @@ Maintainers configure these in the GitHub repository settings.
 | `beta-release` | Secrets for pre-releases. Must have **no** required reviewers: pre-releases skip the security review and need only the dev-team approval |
 | `official-release` | Required reviewers (security team) and secrets for stable releases |
 
+**Restrict the deployment branches of all three environments to `main`** (Environment settings → Deployment branches
+and tags → Selected branches → `main`). The "dispatch from main" check is part of `release.yml` itself, so without this
+restriction anyone who can push a branch could run a modified copy of the workflow from it. This matters most for
+`beta-release`, which has no required reviewers and holds the publishing secrets.
+
 Secrets in `beta-release` and `official-release`: `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE`,
 `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` (a Central Portal user token for the `org.xrpl` namespace).
 Required repository secret: `SLACK_TOKEN`. The review requests and the success and failure messages go through Slack,
 and a release run fails at the review request without it. Optional repository secret: `OWASP_TOKEN` (uploads the SBOM
 to Dependency-Track). The repository needs a `security` label for the vulnerability issues.
-Enable **Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests"**, which the pipeline
-needs to open the draft PR for stable releases. If it is off the release still goes ahead, but you have to open the PR from
-the release branch to `main` yourself.
 
 ## Manual Release (fallback)
 
@@ -231,7 +234,7 @@ key.
    [Maven Central](https://central.sonatype.com/). This will prompt you to sign the artifacts with your
    private key. **Do not commit this version change.**
    ```
-   mvn versions:set -DnewVersion=[version]
+   mvn versions:set -DnewVersion=[version] -DgenerateBackupPoms=false
    mvn clean deploy -DskipTests -P release
    ```
 
@@ -242,7 +245,3 @@ key.
 4. Approve the deployment on [Maven Central](https://central.sonatype.com/).
 5. Discard the local version change, bump the release branch to the next `-SNAPSHOT` version, then commit and push.
 6. Generate release notes on GitHub using the `v[version]` tag.
-7. For a stable release, merge the release branch into `main` so `main` contains the fixes made on it: open a PR from
-   the release branch to `main` and merge it as described in
-   [Merging a stable release into main](#merging-a-stable-release-into-main) (the pipeline opens this PR for you; a
-   manual release does not).

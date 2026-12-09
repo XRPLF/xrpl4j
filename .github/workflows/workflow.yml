@@ -4,6 +4,13 @@ on:
   push:
   pull_request:
     types: [ assigned ]
+  # Reusable by the release pipeline (.github/workflows/release.yml)
+  workflow_call:
+    inputs:
+      git_ref:
+        description: "Git ref to build (defaults to the triggering ref)"
+        type: string
+        default: ''
 jobs:
   resolve_xrpld_image:
     runs-on: ubuntu-latest
@@ -15,6 +22,8 @@ jobs:
       is_private: ${{ steps.resolve.outputs.is_private }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       - name: Resolve xrpld image
         id: resolve
         env:
@@ -68,6 +77,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java 8
       - name: Set up JDK 8
         uses: actions/setup-java@v5
@@ -110,6 +121,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java 8
       - name: Set up JDK 8
         uses: actions/setup-java@v5
@@ -134,6 +147,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java 8
       - name: Set up JDK 8
         uses: actions/setup-java@v5
@@ -162,6 +177,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java version
       - name: Set up JDK ${{ matrix.java }}
         uses: actions/setup-java@v5
@@ -185,6 +202,8 @@ jobs:
       XRPLD_DOCKER_IMAGE: ${{ needs.resolve_xrpld_image.outputs.image }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Temurin 21
       - name: Set up Temurin v21
         uses: actions/setup-java@v5
@@ -210,6 +229,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java 17
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -283,6 +304,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       - name: Set up JDK ${{ matrix.java }}
         uses: actions/setup-java@v5
         with:
@@ -335,6 +358,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java 8
       - name: Set up JDK 8
         uses: actions/setup-java@v5
@@ -350,6 +375,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java 8
       - name: Set up JDK 8
         uses: actions/setup-java@v5
@@ -365,6 +392,8 @@ jobs:
     steps:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
       # Set up Java 26; required for Clio's TLS certificates to be honored by ITs
       - name: Set up JDK 26
         uses: actions/setup-java@v5

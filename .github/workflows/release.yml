@@ -1,0 +1,738 @@
+name: Release Pipeline
+run-name: Release ${{ inputs.release_branch }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_branch:
+        description: "Release branch to publish (e.g., release/7.0.0). Its pom version must be a non-SNAPSHOT version."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  input-validate:
+    name: Validate release inputs
+    runs-on: ubuntu-latest
+    outputs:
+      package_version: ${{ steps.version.outputs.version }}
+      is_stable_release: ${{ steps.version.outputs.is_stable_release }}
+      release_sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.inputs.release_branch }}
+      - name: Extract and validate version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TRIGGER_BRANCH: ${{ github.ref_name }}
+          RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
+        run: |
+          set -euo pipefail
+          if [[ "$TRIGGER_BRANCH" != "main" ]]; then
+            echo "❌ Dispatch this workflow from main (current: $TRIGGER_BRANCH)." >&2; exit 1
+          fi
+          # Read <project><version> from the root pom with Python (preinstalled on the runner); no JDK or Maven needed here.
+          VERSION="$(python3 -I - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("pom.xml").getroot()
+          v = root.find("{http://maven.apache.org/POM/4.0.0}version")
+          if v is None:
+              v = root.find("version")
+          print((v.text or "").strip() if v is not None else "")
+          PY
+          )"
+          if [[ "$VERSION" == *'${'* ]]; then
+            echo "❌ pom version '$VERSION' uses a property placeholder; commit a literal release version." >&2; exit 1
+          fi
+          if [[ -z "$VERSION" || "$VERSION" == *SNAPSHOT* ]]; then
+            echo "❌ pom version '$VERSION' is empty or a SNAPSHOT; set a release version on the release branch." >&2; exit 1
+          fi
+          # The version is written to $GITHUB_OUTPUT below, so accept only X.Y.Z or X.Y.Z-<suffix>: no newline, space or
+          # other character can smuggle an extra output line (e.g. sha=...) into it.
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "❌ pom version must be X.Y.Z or X.Y.Z-<suffix> (letters, digits, '.' and '-' only)." >&2; exit 1
+          fi
+          # Maven orders -ga, -final, -release as equal to the plain release and -sp as newer, so such a "pre-release"
+          # could be picked up as a normal release by consumers while skipping the security review. Reject them.
+          SUFFIX="${VERSION#*-}"
+          if [[ "$VERSION" == *-* && "${SUFFIX,,}" =~ ^(ga|final|release|sp)([0-9.-]|$) ]]; then
+            echo "❌ Suffix '-${SUFFIX}' is treated by Maven as a final release (or newer); use X.Y.Z for a stable release or another pre-release suffix such as -rc.1." >&2; exit 1
+          fi
+          # A stable release is exactly X.Y.Z. Any other version (X.Y.Z-rc.1, X.Y.Z-beta.2, X.Y.Z-smartescrow.0, ...) is a
+          # pre-release: it skips the security team review and needs only the dev team approval.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then IS_STABLE_RELEASE=true; else IS_STABLE_RELEASE=false; fi
+          if [[ ! "${RELEASE_BRANCH,,}" =~ ^releases?[-/] ]]; then
+            echo "❌ Releases must come from a branch named 'release-*', 'release/*', 'releases-*' or 'releases/*'." >&2; exit 1
+          fi
+          # Only a 404 means the tag is free; any other API error must stop the run, not read as "no such tag".
+          if TAG_OUT="$(gh api "repos/$REPO/git/ref/tags/v${VERSION}" 2>&1)"; then
+            echo "❌ Tag v${VERSION} already exists." >&2; exit 1
+          elif ! grep -q 'HTTP 404' <<< "$TAG_OUT"; then
+            echo "❌ Could not check whether tag v${VERSION} exists: $TAG_OUT" >&2; exit 1
+          fi
+          if grep -R --exclude-dir=.git --exclude-dir=.github "artifactory.ops.ripple.com" .; then
+            echo "❌ Internal Artifactory URL found" >&2; exit 1
+          fi
+          # Pin the exact commit that was validated: every later job (CI, build, tag) uses this SHA, not the branch name,
+          # so a push to the release branch while the run waits for approvals cannot change what is tested or tagged.
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "is_stable_release=$IS_STABLE_RELEASE" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $VERSION (stable=$IS_STABLE_RELEASE) at $(git rev-parse HEAD)"
+
+  ci-tests:
+    name: CI build and tests (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
+    needs: input-validate
+    uses: ./.github/workflows/workflow.yml
+    with:
+      git_ref: ${{ needs.input-validate.outputs.release_sha }}
+    secrets: inherit
+
+  pre-release:
+    name: Build, SBOM and vulnerability scan (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
+    needs: [input-validate, ci-tests]
+    if: ${{ !cancelled() && needs.input-validate.result == 'success' && needs.ci-tests.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      issues: write
+    outputs:
+      vuln_art_url: ${{ steps.vuln_art.outputs.art_url }}
+    env:
+      PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
+      OWASP_TOKEN: ${{ secrets.OWASP_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.input-validate.outputs.release_sha }}
+      # JDK 8 = the lowest version the pom targets (source/target 1.8), so the release jars cannot pick up newer JDK APIs.
+      # The runner image has no JDK 8, so it is downloaded; that download occasionally fails ("gzip: stdin: not in gzip
+      # format"), so try once more before failing the job.
+      # No Maven cache here on purpose: the files built in this job are attested and signed, so they are built from
+      # dependencies resolved from Central, not from a cache that other workflows can write.
+      - name: Set up JDK 8
+        id: java_first_try
+        continue-on-error: true
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Set up JDK 8 (retry)
+        if: ${{ steps.java_first_try.outcome == 'failure' }}
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '8'
+      # Build ONCE here: the files in this bundle are attested below and later published unchanged (only signed).
+      # `install` does not run the Central publishing plugin (bound to `deploy`), so no Central credentials are needed here.
+      # The xrpl4j-mpt-crypto module downloads its native libraries from a GitHub release during the build; that download
+      # occasionally times out, and Maven Central answers 429 (Too Many Requests) when a runner is rate limited, which
+      # lasts minutes. So try the build up to 3 times, waiting 1 and then 3 minutes in between, before failing the job.
+      - name: Build unsigned artifacts (no signing, no upload)
+        run: |
+          waits=(60 180)
+          for attempt in 1 2 3; do
+            if mvn -B clean install -Prelease -DskipTests -Dgpg.skip=true; then exit 0; fi
+            echo "::warning::Maven build failed (attempt $attempt of 3)"
+            if [ "$attempt" -lt 3 ]; then sleep "${waits[$((attempt-1))]}"; fi
+          done
+          exit 1
+      - name: Collect artifacts into a Maven Central bundle
+        run: |
+          set -euo pipefail
+          GROUP="$(mvn -q -N help:evaluate -Dexpression=project.groupId -DforceStdout)"
+          GROUP_PATH="$(printf '%s' "$GROUP" | tr . /)"
+          SRC="$HOME/.m2/repository/$GROUP_PATH"
+          mkdir -p bundle dist dl
+          # modules that opt out of deployment (<maven.deploy.skip>true</maven.deploy.skip>, e.g. xrpl4j-coverage) are
+          # installed into ~/.m2 by `mvn install` but must not be published, exactly as `mvn deploy` would leave them out
+          SKIP_ARTIFACTS="$(python3 -I - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          for f in sorted(glob.glob("**/pom.xml", recursive=True)):
+              if "/target/" in f:
+                  continue
+              root = ET.parse(f).getroot()
+              props = root.find("m:properties", ns)
+              skip = props.find("m:maven.deploy.skip", ns) if props is not None else None
+              if skip is not None and (skip.text or "").strip().lower() == "true":
+                  print(root.find("m:artifactId", ns).text.strip())
+          PY
+          )"
+          echo "modules skipped (maven.deploy.skip=true): ${SKIP_ARTIFACTS:-none}"
+          # only this exact version of each module; only jars and poms (no repository bookkeeping files)
+          for d in "$SRC"/*/"$PACKAGE_VERSION"; do
+            [[ -d "$d" ]] || continue
+            art="$(basename "$(dirname "$d")")"
+            if grep -qx -- "$art" <<< "$SKIP_ARTIFACTS"; then echo "skipping $art (maven.deploy.skip=true)"; continue; fi
+            dest="bundle/$GROUP_PATH/$art/$PACKAGE_VERSION"
+            mkdir -p "$dest"
+            find "$d" -maxdepth 1 -type f \( -name '*.jar' -o -name '*.pom' \) -exec cp {} "$dest/" \;
+          done
+          find bundle -type f \( -name '*.jar' -o -name '*.pom' \) -print0 | xargs -0 -I{} cp {} dist/
+          (cd bundle && zip -qr ../dl/central-bundle.zip .)
+          echo "--- bundle contents:"; (cd bundle && find . -type f | sort)
+          [[ -n "$(ls dist)" ]] || { echo "❌ no artifacts collected" >&2; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: maven-distributions
+          path: dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: maven-central-bundle
+          path: dl/central-bundle.zip
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@ef244123eb79f2f7a7e75d99086184180e6d0018 # v1
+        with:
+          subject-path: "dist/*"
+      - name: Generate CycloneDX SBOM
+        run: mvn -B org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeAggregateBom -Dcyclonedx.skipNotDeployed=false -DoutputFormat=json -DoutputName=sbom
+      - name: Collect SBOM
+        run: cp target/sbom.json sbom.json && test -s sbom.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sbom
+          path: sbom.json
+      - name: Upload SBOM to OWASP Dependency-Track
+        if: ${{ env.OWASP_TOKEN != '' }}
+        run: |
+          curl -fsS -X POST \
+            -H "X-Api-Key: ${OWASP_TOKEN}" \
+            -F "autoCreate=true" -F "projectName=xrpl4j" \
+            -F "projectVersion=${PACKAGE_VERSION}" -F "bom=@sbom.json" \
+            https://owasp-dt-api.prod.ripplex.io/api/v1/bom
+      - name: Scan SBOM with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: sbom
+          scan-ref: sbom.json
+          format: table
+          exit-code: 0
+          output: vuln-report.txt
+          severity: CRITICAL,HIGH
+      - name: Evaluate scan report
+        id: scan
+        run: |
+          SUMMARY="$(grep -E '^Total:' vuln-report.txt || true)"
+          # any "Total:" line that is not exactly zero means there are findings
+          NONZERO="$(printf '%s\n' "$SUMMARY" | grep -Ev '^Total:[[:space:]]*0[[:space:]]*\(HIGH:[[:space:]]*0,[[:space:]]*CRITICAL:[[:space:]]*0\)$' | grep -v '^$' || true)"
+          if [[ -z "$NONZERO" ]]; then
+            echo "✅ No CRITICAL/HIGH vulnerabilities" | tee -a vuln-report.txt
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+          cat vuln-report.txt
+      - name: Upload vulnerability report
+        id: upload_vuln
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: vulnerability-report
+          path: vuln-report.txt
+      - name: Build vulnerability artifact URL
+        id: vuln_art
+        run: echo "art_url=https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts/${{ steps.upload_vuln.outputs.artifact-id }}" >> "$GITHUB_OUTPUT"
+      - name: Open GitHub issue for vulnerabilities
+        if: steps.scan.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
+          VULN_ART_URL: ${{ steps.vuln_art.outputs.art_url }}
+        run: |
+          gh issue create --label security \
+            --title "🔒 Security vulnerabilities in xrpl4j@${PACKAGE_VERSION}" \
+            --body "CRITICAL/HIGH vulnerabilities detected for \`xrpl4j@${PACKAGE_VERSION}\` on \`${RELEASE_BRANCH}\`. Report: ${VULN_ART_URL}"
+
+  ask_for_dev_team_review:
+    name: Request dev team review
+    needs: [input-validate, pre-release]
+    if: ${{ !cancelled() && needs.pre-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    outputs:
+      reviewers_dev: ${{ steps.get_reviewers.outputs.reviewers_dev }}
+      reviewers_sec: ${{ steps.get_reviewers.outputs.reviewers_sec }}
+    env:
+      PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
+      ENV_DEV_NAME: "first-review"
+      ENV_SEC_NAME: ${{ needs.input-validate.outputs.is_stable_release != 'true' && 'beta-release' || 'official-release' }}
+    steps:
+      - name: Get reviewers
+        id: get_reviewers
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PACKAGE_VERSION: ${{ env.PACKAGE_VERSION }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+
+          fetch_reviewers() {
+            local env_name="$1"
+            local env_json reviewer_entries org logins expanded=()
+
+            env_json="$(curl -sSf \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/environments/$env_name")" || {
+              # A failed lookup must not read as "nobody is configured": say so in the message.
+              printf '%s' "(reviewer lookup failed; check the '$env_name' environment settings)"
+              return
+            }
+
+            org="${REPO%%/*}"
+
+            # One line per reviewer: "User:<login>" or "Team:<slug>"
+            reviewer_entries="$(printf '%s' "$env_json" | jq -r '
+              (.protection_rules // [])
+              | map(select(.type=="required_reviewers") | .reviewers // [])
+              | add // []
+              | map(
+                  if .type=="User" then "User:" + (.reviewer.login // "unknown")
+                  elif .type=="Team" then "Team:" + (.reviewer.slug // "unknown")
+                  else "User:" + (.reviewer.login // .reviewer.slug // "unknown")
+                  end
+                )
+              | unique
+              | .[]
+            ')"
+
+            if [ -z "$reviewer_entries" ]; then
+              printf '%s' "(no required reviewers configured)"
+              return
+            fi
+
+            while IFS= read -r entry; do
+              [ -z "$entry" ] && continue
+              case "$entry" in
+                User:*)
+                  expanded+=("${entry#User:}")
+                  ;;
+                Team:*)
+                  local slug="${entry#Team:}" team_json team_ok
+                  # NOTE: reading org team membership needs a token with org-read
+                  # access. The default GITHUB_TOKEN does not have it, so this call
+                  # will fail here and fall through to the team-URL fallback below
+                  # unless GH_TOKEN is a PAT/fine-grained token with org "Members:
+                  # Read" permission.
+                  if team_json="$(curl -sSf \
+                    -H "Authorization: Bearer $GH_TOKEN" \
+                    -H "Accept: application/vnd.github+json" \
+                    "https://api.github.com/orgs/$org/teams/$slug/members")"; then
+                    team_ok=true
+                  else
+                    team_ok=false
+                    team_json=""
+                  fi
+                  logins="$(printf '%s' "$team_json" | jq -r '.[].login' 2>/dev/null || true)"
+                  if [ "$team_ok" = true ] && [ -n "$logins" ]; then
+                    while IFS= read -r member; do
+                      [ -n "$member" ] && expanded+=("$member")
+                    done <<< "$logins"
+                  elif [ "$team_ok" = true ]; then
+                    expanded+=("$slug (no members)")
+                  else
+                    expanded+=("$slug (https://github.com/orgs/$org/teams/$slug)")
+                  fi
+                  ;;
+              esac
+            done <<< "$reviewer_entries"
+
+            # Dedup while preserving original reviewer order (not alphabetized)
+            printf '%s\n' "${expanded[@]}" | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g'
+          }
+
+          # Get reviewer lists
+          REVIEWERS_DEV="$(fetch_reviewers "$ENV_DEV_NAME")"
+          REVIEWERS_SEC="$(fetch_reviewers "$ENV_SEC_NAME")"
+
+          # Output messages
+          echo "reviewers_dev=$REVIEWERS_DEV" >> "$GITHUB_OUTPUT"
+          echo "reviewers_sec=$REVIEWERS_SEC" >> "$GITHUB_OUTPUT"
+      - name: Notify Slack
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
+          EXECUTOR: ${{ github.triggering_actor || github.actor }}
+          PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
+          RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
+          DEV_REVIEWERS: ${{ steps.get_reviewers.outputs.reviewers_dev }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: https://github.com/${{ github.repository }}/commit/${{ needs.input-validate.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the dev team (${DEV_REVIEWERS}) needs to review the release artifacts and approve/reject the release. Commit being released: ${COMMIT_URL} (${RUN_URL})"
+          curl -sS -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer $SLACK_TOKEN" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "$(jq -n --arg channel "#xrpl4j" --arg text "$MSG" '{channel:$channel, text:$text}')" \
+            | jq -er '.ok' >/dev/null
+
+  first_review:
+    name: First approval (dev team)
+    needs: [pre-release, ask_for_dev_team_review]
+    if: ${{ !cancelled() && needs.pre-release.result == 'success' && needs.ask_for_dev_team_review.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: first-review
+      url: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: echo "Dev team approved"
+
+  ask_for_sec_team_review:
+    name: Request security team review
+    needs: [input-validate, pre-release, first_review, ask_for_dev_team_review]
+    # Skipped for a prerelease (a version that is not X.Y.Z), which needs the dev team approval alone.
+    if: ${{ !cancelled() && needs.input-validate.outputs.is_stable_release == 'true' && needs.pre-release.result == 'success' && needs.first_review.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify Slack
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
+          EXECUTOR: ${{ github.triggering_actor || github.actor }}
+          PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
+          RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
+          SEC_REVIEWERS: ${{ needs.ask_for_dev_team_review.outputs.reviewers_sec }}
+          VULN_ART_URL: ${{ needs.pre-release.outputs.vuln_art_url }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_URL: https://github.com/${{ github.repository }}/commit/${{ needs.input-validate.outputs.release_sha }}
+        run: |
+          set -euo pipefail
+          MSG="${EXECUTOR} is releasing xrpl4j ${PACKAGE_VERSION} from ${RELEASE_BRANCH}. A member from the sec reviewer team (${SEC_REVIEWERS}) needs to take the following action:\nReview the vulnerabilities ${VULN_ART_URL} and approve/reject the release.\nCommit being released: ${COMMIT_URL} (${RUN_URL})"
+          MSG="$(printf '%b' "$MSG")"
+          curl -sS -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer $SLACK_TOKEN" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "$(jq -n --arg channel "#ripplex-security" --arg text "$MSG" '{channel:$channel, text:$text}')" \
+            | jq -er '.ok' >/dev/null
+
+  publish-to-maven-central:
+    name: Publish to Maven Central (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
+    needs: [input-validate, pre-release, first_review, ask_for_sec_team_review]
+    # Every release needs the dev team approval. It also needs the security team request to have gone out, unless
+    # that review is skipped for a prerelease.
+    if: >-
+      ${{ !cancelled() && needs.pre-release.result == 'success' && needs.first_review.result == 'success' &&
+        (needs.ask_for_sec_team_review.result == 'success' ||
+          (needs.input-validate.outputs.is_stable_release != 'true' && needs.ask_for_sec_team_review.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    # The Central wait alone is up to 25 minutes, after the download, verification and signing steps; a shorter job
+    # timeout could kill the job after the (irreversible) upload.
+    timeout-minutes: 45
+    outputs:
+      central_state: ${{ steps.central.outputs.state }}
+    # official-release requires the security team's approval. beta-release must have no required reviewers, so a
+    # prerelease publishes right after the dev team approval.
+    environment:
+      name: ${{ needs.input-validate.outputs.is_stable_release != 'true' && 'beta-release' || 'official-release' }}
+      url: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    permissions:
+      contents: read
+      id-token: write # keyless Sigstore signing (the certificate names this repo, workflow, commit and run)
+    steps:
+      - name: Prevent second attempt
+        run: |
+          if (( ${GITHUB_RUN_ATTEMPT:-1} > 1 )); then
+            echo "❌ Reruns are not allowed." >&2; exit 1
+          fi
+      - name: Re-check version format before publishing
+        env:
+          VERSION: ${{ needs.input-validate.outputs.package_version }}
+          IS_STABLE_RELEASE: ${{ needs.input-validate.outputs.is_stable_release }}
+        run: |
+          # The stable flag decides whether the security review is skipped, so it must match the version exactly.
+          if [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then EXPECTED=true; else EXPECTED=false; fi
+          if [[ "$IS_STABLE_RELEASE" != "$EXPECTED" ]]; then
+            echo "❌ Stable flag ($IS_STABLE_RELEASE) does not match version '$VERSION'." >&2; exit 1
+          fi
+      # This job signs and uploads files that were already built and attested; it never runs Maven, so it needs no JDK
+      # (fewer downloads that can fail after the approvals). It checks out only the hash-locked requirements for
+      # sigstore, from the commit this workflow runs from (main), not from the release branch. This must come before
+      # the artifact download: a checkout into a non-empty directory can remove what is already there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/requirements
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: maven-central-bundle
+          path: dl/
+      - name: Verify provenance of the bundle files (must be the attested build)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p bundle
+          unzip -q dl/central-bundle.zip -d bundle
+          n=0
+          while IFS= read -r f; do
+            # the attestation must come from release.yml as run from main (the only ref the workflow accepts)
+            gh attestation verify "$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" \
+              --source-ref refs/heads/main >/dev/null \
+              || { echo "❌ No valid build provenance for $f" >&2; exit 1; }
+            n=$((n+1))
+          done < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \))
+          [[ "$n" -gt 0 ]] || { echo "❌ bundle has no jars/poms" >&2; exit 1; }
+          echo "✅ provenance verified for $n files"
+      # The approvals were given for the validated version; refuse to upload a bundle that holds anything else.
+      - name: Check the bundle holds only the validated version
+        env:
+          VERSION: ${{ needs.input-validate.outputs.package_version }}
+        run: |
+          set -euo pipefail
+          n=0
+          while IFS= read -r f; do
+            if [[ "$(basename "$(dirname "$f")")" != "$VERSION" || "$(basename "$f")" != *"-${VERSION}"* ]]; then
+              echo "❌ $f is not version ${VERSION}" >&2; exit 1
+            fi
+            n=$((n+1))
+          done < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \))
+          [[ "$n" -gt 0 ]] || { echo "❌ bundle has no jars/poms" >&2; exit 1; }
+          echo "✅ $n files, all version ${VERSION}"
+      - name: Sign artifacts with Sigstore (keyless) and verify
+        env:
+          # e.g. https://github.com/XRPLF/xrpl4j/.github/workflows/release.yml@refs/heads/main
+          CERT_IDENTITY: https://github.com/${{ github.workflow_ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # This job holds an OIDC token, so install only exact, hash-checked packages (no unpinned dependency can run).
+          python3 -c 'import sys; assert sys.version_info >= (3, 11), sys.version'
+          python3 -m venv /tmp/sigstore-venv
+          /tmp/sigstore-venv/bin/pip install -q --require-hashes -r .github/requirements/sigstore.txt
+          mapfile -t files < <(find bundle -type f \( -name '*.jar' -o -name '*.pom' \) | sort)
+          [[ "${#files[@]}" -gt 0 ]] || { echo "❌ nothing to sign" >&2; exit 1; }
+          # writes <file>.sigstore.json next to each file; Central validates these on upload
+          /tmp/sigstore-venv/bin/sigstore sign "${files[@]}"
+          /tmp/sigstore-venv/bin/sigstore verify github --cert-identity "$CERT_IDENTITY" --repository "$REPO" "${files[@]}"
+          echo "✅ ${#files[@]} files signed with Sigstore by $CERT_IDENTITY"
+      # The GPG key is imported only now, after the Sigstore tooling (installed from PyPI) has finished, so that
+      # code never runs while the signing key is on the runner.
+      - name: Import GPG signing key
+        env:
+          MAVEN_GPG_PRIVATE_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$MAVEN_GPG_PRIVATE_KEY" ]] || { echo "❌ MAVEN_GPG_PRIVATE_KEY is empty or missing" >&2; exit 1; }
+          mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+          printf '%s' "$MAVEN_GPG_PRIVATE_KEY" | gpg --batch --import
+      - name: Prepare GnuPG for non-interactive signing (loopback pinentry)
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.gnupg && chmod 700 ~/.gnupg
+          echo "pinentry-mode loopback" >> ~/.gnupg/gpg.conf
+          echo "allow-loopback-pinentry" >> ~/.gnupg/gpg-agent.conf
+          gpgconf --kill gpg-agent || true
+          gpg --list-secret-keys --keyid-format long
+      - name: Sign artifacts and verify signatures
+        env:
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          # .sigstore.json files get checksums but no GPG signature (same layout as dev.sigstore:sigstore-java on Central)
+          is_aux() { case "$1" in *.md5|*.sha1|*.sha256|*.sha512|*.asc|*.sigstore.json|*/maven-metadata*) return 0;; *) return 1;; esac; }
+
+          # 1) sign every artifact in the attested bundle (detached, armored), without rebuilding anything
+          signed=0
+          while IFS= read -r f; do
+            is_aux "$f" && continue
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 --armor --detach-sign --output "$f.asc" "$f" <<< "$MAVEN_GPG_PASSPHRASE"
+            signed=$((signed+1))
+          done < <(find bundle -type f)
+          [[ "$signed" -gt 0 ]] || { echo "❌ nothing to sign" >&2; exit 1; }
+
+          # 2) make sure every file (including the new .asc files) has md5/sha1/sha256/sha512 checksums
+          while IFS= read -r f; do
+            case "$f" in *.md5|*.sha1|*.sha256|*.sha512) continue;; esac
+            [[ -f "$f.md5"    ]] || md5sum    "$f" | cut -d' ' -f1 > "$f.md5"
+            [[ -f "$f.sha1"   ]] || sha1sum   "$f" | cut -d' ' -f1 > "$f.sha1"
+            [[ -f "$f.sha256" ]] || sha256sum "$f" | cut -d' ' -f1 > "$f.sha256"
+            [[ -f "$f.sha512" ]] || sha512sum "$f" | cut -d' ' -f1 > "$f.sha512"
+          done < <(find bundle -type f)
+
+          # 3) verify: every artifact has a signature that verifies and was made by the imported key
+          FPRS="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10}')"
+          [[ -n "$FPRS" ]] || { echo "❌ No imported signing key found" >&2; exit 1; }
+          fail=0; checked=0
+          while IFS= read -r f; do
+            is_aux "$f" && continue
+            asc="$f.asc"
+            [[ -f "$asc" ]] || { echo "❌ Missing signature: $asc" >&2; fail=1; continue; }
+            STATUS="$(gpg --status-fd 1 --verify "$asc" "$f" 2>/dev/null || true)"
+            VALID="$(printf '%s\n' "$STATUS" | grep '^\[GNUPG:\] VALIDSIG' || true)"
+            if [[ -z "$VALID" ]]; then echo "❌ Signature does not verify: $asc" >&2; fail=1; continue; fi
+            SIGNER="$(printf '%s' "$VALID" | awk '{print $3}')"; PRIMARY="$(printf '%s' "$VALID" | awk '{print $NF}')"
+            if ! grep -qx -e "$SIGNER" -e "$PRIMARY" <<< "$FPRS"; then echo "❌ $asc was not signed by the imported key ($SIGNER)" >&2; fail=1; continue; fi
+            checked=$((checked+1))
+          done < <(find bundle -type f)
+          [[ "$checked" -gt 0 ]] || { echo "❌ No signatures were produced" >&2; fail=1; }
+          [[ "$fail" -eq 0 ]] || exit 1
+          echo "✅ $checked artifacts signed; all signatures valid and made by the imported key"
+
+          (cd bundle && zip -qr ../central-bundle-signed.zip .)
+          ls -l central-bundle-signed.zip
+      - name: Upload signed bundle to Maven Central (auto-publish after validation)
+        id: central
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          VERSION: ${{ needs.input-validate.outputs.package_version }}
+        run: |
+          set -euo pipefail
+          AUTH="$(printf '%s:%s' "$MAVEN_CENTRAL_USERNAME" "$MAVEN_CENTRAL_PASSWORD" | base64 | tr -d '\n')"
+          echo "::add-mask::$AUTH"
+          ID="$(curl -fsS -X POST -H "Authorization: Bearer $AUTH" \
+                 -F "bundle=@central-bundle-signed.zip" \
+                 "https://central.sonatype.com/api/v1/publisher/upload?name=xrpl4j-${VERSION}&publishingType=AUTOMATIC" | tr -d '"[:space:]')"
+          [[ -n "$ID" ]] || { echo "❌ Central returned no deployment id" >&2; exit 1; }
+          echo "Deployment id: $ID"
+          deadline=$((SECONDS+1500))
+          LAST_STATE=""
+          while (( SECONDS < deadline )); do
+            # The upload above cannot be undone, so one failed status request must not fail the job: keep polling.
+            RESP="$(curl -fsS --max-time 30 -X POST -H "Authorization: Bearer $AUTH" "https://central.sonatype.com/api/v1/publisher/status?id=$ID" || true)"
+            STATE=""
+            if [[ -n "$RESP" ]]; then STATE="$(jq -r '.deploymentState // empty' <<< "$RESP" 2>/dev/null || true)"; fi
+            echo "state=$STATE"
+            if [[ -n "$STATE" ]]; then LAST_STATE="$STATE"; fi
+            case "$STATE" in
+              PUBLISHED) echo "state=PUBLISHED" >> "$GITHUB_OUTPUT"; echo "✅ Published to Maven Central (it can take a while to appear on repo1.maven.org)"; exit 0;;
+              FAILED) echo "❌ Central validation failed:" >&2; jq . <<< "$RESP" >&2; exit 1;;
+            esac
+            sleep 10
+          done
+          # PUBLISHING means Central has already validated the bundle and is syncing it; the release is accepted, and
+          # failing here would skip the tag and GitHub release for a version that is (or is about to be) live.
+          if [[ "$LAST_STATE" == "PUBLISHING" ]]; then
+            echo "state=PUBLISHING" >> "$GITHUB_OUTPUT"
+            echo "::warning::Central still reports PUBLISHING after the wait; the bundle is validated and the release continues. Check central.sonatype.com for deployment $ID."
+            exit 0
+          fi
+          echo "❌ Timed out waiting for Central (last state: ${LAST_STATE:-unknown}); the deployment may need a manual check on central.sonatype.com (id $ID)" >&2; exit 1
+
+  github-release:
+    name: GitHub Release (${{ needs.input-validate.outputs.package_version }}, ${{ needs.input-validate.outputs.is_stable_release == 'true' && 'official' || 'beta' }})
+    needs: [input-validate, publish-to-maven-central]
+    if: ${{ !cancelled() && needs.publish-to-maven-central.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      PACKAGE_VERSION: ${{ needs.input-validate.outputs.package_version }}
+      IS_STABLE_RELEASE: ${{ needs.input-validate.outputs.is_stable_release }}
+      CENTRAL_STATE: ${{ needs.publish-to-maven-central.outputs.central_state }}
+      SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: maven-distributions
+          path: dist/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sbom
+          path: sbom/
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        with:
+          tag_name: v${{ env.PACKAGE_VERSION }}
+          target_commitish: ${{ needs.input-validate.outputs.release_sha }}
+          generate_release_notes: true
+          prerelease: ${{ env.IS_STABLE_RELEASE != 'true' }}
+          make_latest: ${{ env.IS_STABLE_RELEASE == 'true' }}
+          files: |
+            dist/**
+            sbom/**
+      - name: Notify Slack success
+        # The release is already published at this point; a Slack error must not make the run look failed.
+        continue-on-error: true
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
+        run: |
+          RELEASE_URL="https://github.com/${{ github.repository }}/releases/tag/v${PACKAGE_VERSION}"
+          if [[ "$CENTRAL_STATE" == "PUBLISHED" ]]; then
+            MSG="xrpl4j ${PACKAGE_VERSION} has been successfully released and published to Maven Central. Release URL: ${RELEASE_URL}"
+          else
+            MSG="xrpl4j ${PACKAGE_VERSION} was accepted by Maven Central (deployment state: ${CENTRAL_STATE:-unknown}); publication is still pending, so check central.sonatype.com before announcing it. Release URL: ${RELEASE_URL}"
+          fi
+          curl -sS -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer $SLACK_TOKEN" \
+            -H "Content-Type: application/json; charset=utf-8" \
+            -d "$(jq -n --arg channel "#xrpl4j" --arg text "$MSG" '{channel:$channel, text:$text}')" \
+            | jq -er '.ok' >/dev/null
+
+  # Same approach as xrpl.js: one job that posts to Slack, naming the job(s) that failed, when any stage of the release fails.
+  notify_failures:
+    name: Notify Slack if the release fails
+    runs-on: ubuntu-latest
+    needs:
+      [
+        input-validate,
+        ci-tests,
+        pre-release,
+        ask_for_dev_team_review,
+        first_review,
+        ask_for_sec_team_review,
+        publish-to-maven-central,
+        github-release,
+      ]
+    if: >-
+      ${{ always() && (
+        needs.input-validate.result == 'failure' ||
+        needs.ci-tests.result == 'failure' ||
+        needs.pre-release.result == 'failure' ||
+        needs.ask_for_dev_team_review.result == 'failure' ||
+        needs.first_review.result == 'failure' ||
+        needs.ask_for_sec_team_review.result == 'failure' ||
+        needs.publish-to-maven-central.result == 'failure' ||
+        needs.github-release.result == 'failure'
+      ) }}
+    steps:
+      - name: Notify Slack about workflow failure
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_TOKEN }}
+          PKG_VERSION: ${{ needs.input-validate.outputs.package_version }}
+          RELEASE_BRANCH: ${{ github.event.inputs.release_branch }}
+          NEEDS_JSON: ${{ toJson(needs) }}
+        run: |
+          set -euo pipefail
+          FAILED_JOBS=$(printf '%s' "$NEEDS_JSON" | jq -r '
+            to_entries
+            | map(select(.value.result=="failure") | .key)
+            | join(", ")
+          ')
+          if [ -z "$FAILED_JOBS" ]; then
+            echo "No failed jobs detected; skipping notification."
+            exit 0
+          fi
+
+          MESSAGE="❌ Workflow failure for xrpl4j@${PKG_VERSION} (${RELEASE_BRANCH}). Release failed at ${FAILED_JOBS}. For details: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          curl -sS -X POST https://slack.com/api/chat.postMessage \
+            -H "Authorization: Bearer $SLACK_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "$(jq -n \
+                  --arg channel '#xrpl4j' \
+                  --arg text "${MESSAGE}" \
+                  '{channel: $channel, text: $text}')" \
+            | jq -er '.ok' >/dev/null

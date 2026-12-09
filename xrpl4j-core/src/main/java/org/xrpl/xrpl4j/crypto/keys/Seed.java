@@ -400,6 +400,11 @@ public interface Seed extends javax.security.auth.Destroyable {
        * so that the secret-scalar point multiplications below run on BouncyCastle's fixed-limb {@code SecP256K1Curve}
        * instead of the generic, BigInteger-backed {@code ECCurve.Fp}, whose field arithmetic timing can vary with
        * operand values.
+       *
+       * <p>These deliberately do not reference {@code BcKeyUtils.PARAMS}, even though that constant resolves to the
+       * same curve. {@code BcKeyUtils} registers the BouncyCastle JCE provider in a static initializer, and seed-based
+       * key derivation does not otherwise load that class. Referencing it here would make deriving a key mutate the
+       * JVM-wide security provider list as a side effect.
        */
       static final X9ECParameters EC_PARAMETERS = CustomNamedCurves.getByName("secp256k1");
       static final ECDomainParameters EC_DOMAIN_PARAMETERS = new ECDomainParameters(

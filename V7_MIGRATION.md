@@ -37,6 +37,8 @@ Version 7.0.0 introduces several breaking changes:
     `MismatchedInputException` instead of being coerced.
 14. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
     `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
+15. **`PrivateKey` rejects out-of-range secp256k1 keys** — constructing a secp256k1 `PrivateKey` from zero or from a
+    value at or above the curve order throws `IllegalArgumentException`.
 
 ## Breaking Changes
 
@@ -622,6 +624,39 @@ try {
 
 Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
 should also switch to `IllegalArgumentException`.
+
+### 15. `PrivateKey` rejects out-of-range secp256k1 keys
+
+A secp256k1 private key is a scalar in the range `[1, N-1]`, where `N` is the order of the curve
+(`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`). `PrivateKey` previously accepted any 32 bytes
+for a secp256k1 key and left the range check to whichever signing or key-derivation code later consumed the key.
+`PrivateKey.fromNaturalBytes()`, `PrivateKey.fromPrefixedBytes()`, and the deprecated `PrivateKey.of()` now throw
+`IllegalArgumentException` when the key type is secp256k1 and the value is zero or is greater than or equal to `N`:
+
+```
+secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve.
+```
+
+ed25519 keys are unaffected, because every 32-byte value is a valid ed25519 private key. Keys derived from a `Seed`
+are always in range, so this only affects callers that supply raw secp256k1 key bytes.
+
+**Migration:**
+
+No change is needed for valid keys. Code that builds a secp256k1 `PrivateKey` from untrusted or placeholder bytes
+(for example, an all-zero or all-`0xFF` value in a test fixture) must supply an in-range value, or handle the
+exception:
+
+```java
+// Before (v6.x.x): succeeds, and fails later (or not at all) when the key is used.
+PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+
+// After (v7.0.0):
+try {
+  PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+} catch (IllegalArgumentException e) {
+  // handle an invalid secp256k1 private key
+}
+```
 
 ## Backward Compatibility
 

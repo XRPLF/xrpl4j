@@ -35,6 +35,8 @@ Version 7.0.0 introduces several breaking changes:
 12. **`BinaryParser` rejects VL lengths above 918,744.**
 13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
     `MismatchedInputException` instead of being coerced.
+14. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
+    copy instead of a live view, and `new UnsignedByteArray(List)` copies the list instead of wrapping it.
 
 ## Breaking Changes
 
@@ -577,6 +579,37 @@ CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmoun
 
 // After (v7.0.0): "unavailable" delivered_amount is empty
 assertThat(metadata.deliveredAmount()).isEmpty();
+```
+
+### 14. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
+
+`UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
+given, so destroying one array could zero bytes that another array, or a shared constant such as
+`PrivateKey.ED2559_PREFIX`, still used. Every method that takes or returns `UnsignedByte`s now copies them. No signature
+changed, so nothing fails at compile time. Two changes can alter the behavior of existing code:
+
+- `slice(int, int)` returned a live view of its parent. Writing to the slice with `set()`, or calling `destroy()` on it,
+  changed the parent. It now returns an independent copy, and the parent is unaffected.
+- `new UnsignedByteArray(List<UnsignedByte>)` wrapped the caller's list. Elements added to or removed from that list
+  afterwards showed up in the array. The constructor now copies the list and each element.
+
+`of(UnsignedByte...)`, `append(UnsignedByte)`, `append(UnsignedByteArray)`, `set(int, UnsignedByte)` and `reverse()`
+copy in the same way, so the instance stored in the array is no longer the instance that was passed in.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): destroying a slice wiped those bytes in the parent
+keyBytes.slice(0, 16).destroy();
+
+// After (v7.0.0): a slice is a copy, so destroy the parent itself
+keyBytes.destroy();
+
+// Before (v6.x.x): a write through a slice changed the parent
+buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
+
+// After (v7.0.0): write to the parent at the absolute index
+buffer.set(4, UnsignedByte.of(0x01));
 ```
 
 ## Backward Compatibility

@@ -30,8 +30,6 @@ import org.xrpl.xrpl4j.codec.binary.definitions.FieldInstance;
 import org.xrpl.xrpl4j.codec.binary.types.FieldWithValue;
 import org.xrpl.xrpl4j.codec.binary.types.SerializedType;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -117,12 +115,13 @@ public class BinaryParser {
     if (cursor >= hex.length()) {
       throw new IndexOutOfBoundsException("cursor moved past end of buffer");
     }
-    List<UnsignedByte> result = new ArrayList<>();
-    for (int i = 0; i < bytesToRead; i++) {
-      result.add(peek());
-      skip(1);
-    }
-    return new UnsignedByteArray(result);
+    // `fromHex` allocates each `UnsignedByte` exactly once. Building a `List` here and handing it to the public
+    // `UnsignedByteArray` constructor would allocate every byte twice, because that constructor defensively copies.
+    final UnsignedByteArray result = UnsignedByteArray.fromHex(
+      hex.substring(cursor, cursor + bytesToRead * BYTE_HEX_LENGTH)
+    );
+    skip(bytesToRead);
+    return result;
   }
 
   public UnsignedLong readUInt8() {

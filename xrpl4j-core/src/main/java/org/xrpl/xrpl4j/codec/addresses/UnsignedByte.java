@@ -101,7 +101,9 @@ public class UnsignedByte implements Destroyable {
    */
   public static UnsignedByte of(final String hex) {
     Objects.requireNonNull(hex);
-    return new UnsignedByte((hexDigit(hex.charAt(0)) << 4) + hexDigit(hex.charAt(1)));
+    final int highBits = hexDigit(hex.charAt(0)); // <-- first character: the upper 4 bits of the byte.
+    final int lowBits = hexDigit(hex.charAt(1)); // <-- second character: the lower 4 bits of the byte.
+    return new UnsignedByte((highBits << 4) + lowBits);
   }
 
   /**

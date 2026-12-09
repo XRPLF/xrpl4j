@@ -205,8 +205,17 @@ public final class BcKeyUtils {
   public static Ed25519PrivateKeyParameters toEd25519PrivateKeyParams(PrivateKey privateKey) {
     Objects.requireNonNull(privateKey);
     Preconditions.checkArgument(privateKey.keyType() == ED25519);
-    // Use offset 0 with no prefix
-    return new Ed25519PrivateKeyParameters(privateKey.naturalBytes().toByteArray(), 0);
+    // Both `naturalBytes()` and `toByteArray()` return fresh copies of the key material, so zero them once
+    // BouncyCastle has copied the bytes into its own array (which it offers no way to clear).
+    final UnsignedByteArray naturalBytes = privateKey.naturalBytes();
+    final byte[] naturalByteArray = naturalBytes.toByteArray();
+    try {
+      // Use offset 0 with no prefix
+      return new Ed25519PrivateKeyParameters(naturalByteArray, 0);
+    } finally {
+      Arrays.fill(naturalByteArray, (byte) 0);
+      naturalBytes.destroy();
+    }
   }
 
   /**
@@ -238,7 +247,16 @@ public final class BcKeyUtils {
 
     // From http://www.secg.org/sec1-v2.pdf: A PrivateKey consists of an elliptic curve secret key `d` which is an
     // integer in the interval [1, n − 1]. Therefore, it is safe to assume that the signum below should always be 1.
-    final BigInteger secretKeyD = new BigInteger(1, privateKey.naturalBytes().toByteArray());
-    return new ECPrivateKeyParameters(secretKeyD, BcKeyUtils.PARAMS);
+    // Both `naturalBytes()` and `toByteArray()` return fresh copies of the key material, so zero them once the
+    // BigInteger (which is immutable and cannot be cleared) has been constructed.
+    final UnsignedByteArray naturalBytes = privateKey.naturalBytes();
+    final byte[] naturalByteArray = naturalBytes.toByteArray();
+    try {
+      final BigInteger secretKeyD = new BigInteger(1, naturalByteArray);
+      return new ECPrivateKeyParameters(secretKeyD, BcKeyUtils.PARAMS);
+    } finally {
+      Arrays.fill(naturalByteArray, (byte) 0);
+      naturalBytes.destroy();
+    }
   }
 }

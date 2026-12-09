@@ -47,6 +47,7 @@ import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 import org.xrpl.xrpl4j.tests.environment.LocalRippledEnvironment;
 
 import java.time.Duration;
+import java.util.Collections;
 
 /**
  * An integration test that submits AccountDelete transactions that handle a successful usage along with examples of all
@@ -56,6 +57,9 @@ import java.time.Duration;
  */
 @EnabledIf(value = "shouldRun", disabledReason = "AccountDeleteIT only runs with local rippled nodes.")
 class AccountDeleteIT extends AbstractIT {
+
+  private final HandSignedSubmitter handSignedSubmitter =
+    new HandSignedSubmitter(((LocalRippledEnvironment) xrplEnvironment).getBaseUri());
 
   /**
    * If any "real" testnet is being used (i.e., the environment specified is not a local one) then this test should not
@@ -507,5 +511,99 @@ class AccountDeleteIT extends AbstractIT {
     // get tecNO_PERMISSION since senderAccount is not pre-authorized to send funds to receiverAccount.
     assertThat(response.engineResult()).isEqualTo("tecNO_PERMISSION");
     assertThat(signedAccountDelete.hash()).isEqualTo(response.transactionResult().hash());
+  }
+
+  /**
+   * {@code CredentialIDs} must never reach xrpld as an empty array: {@code credentials::checkFields} returns
+   * {@code temMALFORMED} when the field is present with zero entries. This test pins that a model built with an
+   * explicitly empty {@code credentialIds} (the {@code @JsonInclude(NON_EMPTY)} case) omits the field from the signed
+   * JSON, and that xrpld therefore accepts the transaction and deletes the account.
+   */
+  @Test
+  void testAccountDeleteWithExplicitlyEmptyCredentialIdsIsOmittedAndSucceeds()
+    throws JsonRpcClientErrorException, JsonProcessingException {
+    KeyPair senderAccount = constructRandomAccount();
+    KeyPair receiverAccount = constructRandomAccount();
+    xrplEnvironment.acceptLedger(); // <-- Progress the ledger to ensure the above txs become Validated.
+
+    AccountInfoResult senderAccountInfo = this.scanForResult(
+      () -> this.getValidatedAccountInfo(senderAccount.publicKey().deriveAddress())
+    );
+
+    acceptLedgersUntilAccountIsDeletable();
+
+    AccountDelete accountDelete = AccountDelete.builder()
+      .account(senderAccount.publicKey().deriveAddress())
+      .fee(XrpCurrencyAmount.builder().value(UnsignedLong.valueOf(2000000)).build())
+      .sequence(senderAccountInfo.accountData().sequence())
+      .destination(receiverAccount.publicKey().deriveAddress())
+      .credentialIds(Collections.emptyList())
+      .signingPublicKey(senderAccount.publicKey())
+      .build();
+
+    SingleSignedTransaction<AccountDelete> signedAccountDelete = signatureService.sign(
+      senderAccount.privateKey(), accountDelete
+    );
+
+    // The field is omitted from what is signed and submitted, not serialized as [].
+    assertThat(
+      HandSignedSubmitter.serializesField(signedAccountDelete.signedTransaction(), "CredentialIDs")
+    ).isFalse();
+
+    SubmitResult<AccountDelete> response = xrplClient.submit(signedAccountDelete);
+
+    // The explicitly empty list did not cause temMALFORMED: the account is deleted.
+    assertThat(response.engineResult()).isEqualTo("tesSUCCESS");
+    assertThat(signedAccountDelete.hash()).isEqualTo(response.transactionResult().hash());
+  }
+
+  /**
+   * Negative test proving the omission above is load-bearing: the model classes can no longer produce an empty
+   * {@code CredentialIDs}, so {@link HandSignedSubmitter} builds and signs the blob by hand. The same AccountDelete is
+   * submitted first with {@code "CredentialIDs": []} (xrpld must reject it with {@code temMALFORMED}) and then, as a
+   * control, the normal way without it. The control succeeds and deletes the account, so the transaction is otherwise
+   * valid and the rejection is attributable to the empty array alone.
+   */
+  @Test
+  void testAccountDeleteWithEmptyCredentialIdsOnTheWireIsRejectedAsMalformed()
+    throws JsonRpcClientErrorException, JsonProcessingException {
+    KeyPair senderAccount = constructRandomAccount();
+    KeyPair receiverAccount = constructRandomAccount();
+    xrplEnvironment.acceptLedger(); // <-- Progress the ledger to ensure the above txs become Validated.
+
+    AccountInfoResult senderAccountInfo = this.scanForResult(
+      () -> this.getValidatedAccountInfo(senderAccount.publicKey().deriveAddress())
+    );
+
+    // Advance first, so that the negative and the control below are submitted under the same conditions.
+    acceptLedgersUntilAccountIsDeletable();
+
+    AccountDelete accountDelete = AccountDelete.builder()
+      .account(senderAccount.publicKey().deriveAddress())
+      .fee(XrpCurrencyAmount.builder().value(UnsignedLong.valueOf(2000000)).build())
+      .sequence(senderAccountInfo.accountData().sequence())
+      .destination(receiverAccount.publicKey().deriveAddress())
+      .signingPublicKey(senderAccount.publicKey())
+      .build();
+
+    // Negative: present-but-empty CredentialIDs. Submitted first because temMALFORMED does not consume the sequence.
+    assertThat(handSignedSubmitter.submitWithEmptyArrays(accountDelete, senderAccount, "CredentialIDs"))
+      .isEqualTo("temMALFORMED");
+
+    // Control: the identical transaction, signed and submitted the normal way, with the field absent.
+    SubmitResult<AccountDelete> control = xrplClient.submit(
+      signatureService.sign(senderAccount.privateKey(), accountDelete)
+    );
+    assertThat(control.engineResult()).isEqualTo("tesSUCCESS");
+  }
+
+  /**
+   * Accepts 256 ledgers. xrpld only allows an account to be deleted once the current ledger index is at least 256
+   * above the account's sequence, and answers {@code tecTOO_SOON} before that.
+   */
+  private void acceptLedgersUntilAccountIsDeletable() {
+    for (int i = 0; i < 256; i++) {
+      xrplEnvironment.acceptLedger();
+    }
   }
 }

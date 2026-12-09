@@ -169,8 +169,11 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
 
     final ECPublicKeyParameters bcPublicKey = BcKeyUtils.toEcPublicKeyParameters(publicKey);
     UnsignedByteArray messageHash = HashingUtils.sha512Half(transactionBytes);
-    EcDsaSignature sig = EcDsaSignature.fromDer(signature.value().toByteArray());
-    if (sig == null) {
+    final EcDsaSignature sig;
+    try {
+      sig = EcDsaSignature.fromDer(signature.value().toByteArray());
+    } catch (IllegalArgumentException e) {
+      // Malformed or non-canonical signature bytes are an invalid signature, not an error.
       return false;
     }
 

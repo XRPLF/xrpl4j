@@ -22,12 +22,12 @@ package org.xrpl.xrpl4j.crypto.signing.bc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.mock;
 
 import com.google.common.io.BaseEncoding;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.xrpl.xrpl4j.crypto.signing.bc.EcDsaSignature;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigInteger;
 
@@ -61,11 +61,70 @@ class EcDsaSignatureTest {
   }
 
   @Test
+  void fromDerRoundTripsDer() {
+    final byte[] derBytes = BaseEncoding.base16().decode(
+      "3045022100B6E15DB54AAC73165BACA1DD90C97215AC578DFF12BFC9DDDB6B178A8544" +
+        "368102203F61BEA0B3583D13291D9FCAE8746EF0AB53E178FB9771F52F1ABB7109D38734"
+    );
+
+    assertThat(EcDsaSignature.fromDer(derBytes).der().toByteArray()).isEqualTo(derBytes);
+  }
+
+  @Test
+  void fromDerWithNull() {
+    assertThrows(NullPointerException.class, () -> EcDsaSignature.fromDer(null));
+  }
+
+  @Test
   void badDerThrowsWhenFormingSignature() {
     assertThrows(
-      RuntimeException.class,
+      IllegalArgumentException.class,
       () -> EcDsaSignature.fromDer(new byte[] {1, 2, 3, 4})
     );
+  }
+
+  @ParameterizedTest
+  @CsvSource(value = {
+    "'',Signature is not a DER SEQUENCE.",
+    "0500,Signature is not a DER SEQUENCE.",
+    "0101FF,Signature is not a DER SEQUENCE.",
+    "3000,Signature must contain exactly r and s.",
+    "3003020101,Signature must contain exactly r and s.",
+    "3009020101020101020101,Signature must contain exactly r and s.",
+    "30060101FF0101FF,r or s have the wrong type.",
+    "30060201010101FF,r or s have the wrong type.",
+    "3006020101,Signature is not valid DER.",
+    "30,Signature is not valid DER.",
+    "300702020001020101,Signature is not valid DER.",
+    "3006020100020101,r cannot be 0.",
+    "3006020101020100,s cannot be 0.",
+    "30060201FF020101,r cannot be negative.",
+    "30060201010201FF,s cannot be negative.",
+    "300602010102010100,Signature is not canonically DER encoded.",
+    "308106020101020101,Signature is not canonically DER encoded.",
+    "30080281010102810101,Signature is not canonically DER encoded.",
+    "30800201010201010000,Signature is not canonically DER encoded.",
+    "3026022100FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141020101,r or s greater than modulus",
+    "3026020101022100FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141,r or s greater than modulus"
+  })
+  void fromDerThrowsForMalformedOrNonCanonicalDer(String derHex, String expectedMessage) {
+    final byte[] derBytes = BaseEncoding.base16().decode(derHex);
+
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.fromDer(derBytes)
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo(expectedMessage);
+  }
+
+  @Test
+  void fromDerThrowsForHighS() {
+    // s = n - 1, which is the high-S twin of s = 1.
+    final byte[] derBytes = BaseEncoding.base16().decode(
+      "3026020101022100FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364140"
+    );
+
+    assertThrows(IllegalArgumentException.class, () -> EcDsaSignature.fromDer(derBytes));
   }
 
   @Test

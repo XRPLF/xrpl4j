@@ -21,10 +21,12 @@ package org.xrpl.xrpl4j.crypto.signing.bc;
  */
 
 import com.google.common.base.Preconditions;
+import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.ASN1InputStream;
 import org.bouncycastle.asn1.ASN1Integer;
+import org.bouncycastle.asn1.ASN1Primitive;
+import org.bouncycastle.asn1.ASN1Sequence;
 import org.bouncycastle.asn1.DERSequenceGenerator;
-import org.bouncycastle.asn1.DLSequence;
 import org.immutables.value.Value;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.crypto.keys.bc.BcKeyUtils;
@@ -32,6 +34,8 @@ import org.xrpl.xrpl4j.crypto.keys.bc.BcKeyUtils;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * A container for EcDSA signature content.
@@ -47,33 +51,49 @@ public interface EcDsaSignature {
   /**
    * Create an {@link EcDsaSignature} from a DER encoded byte array signature.
    *
+   * <p>The bytes must be the one canonical encoding of a signature, which is the same rule xrpld applies: a
+   * definite-length SEQUENCE of exactly two minimally-encoded positive INTEGERs with nothing after it, where
+   * {@code r} and {@code s} are below the secp256k1 group order and {@code s} is in the lower half of it. Any other
+   * input is rejected, including an encoding from which a lenient parser would recover a valid {@code r} and
+   * {@code s} (for example one with trailing bytes, a long-form length, or a padded or negative INTEGER).</p>
+   *
    * @param bytes A DER encoded byte array containing a signature.
    *
-   * @return An {@link EcDsaSignature}.
+   * @return An {@link EcDsaSignature}; never {@code null}.
+   *
+   * @throws IllegalArgumentException if {@code bytes} is not the canonical DER encoding of a signature.
    */
   static EcDsaSignature fromDer(byte[] bytes) {
-    try {
-      ASN1InputStream decoder = new ASN1InputStream(bytes);
-      DLSequence seq = (DLSequence) decoder.readObject();
-      ASN1Integer r;
-      ASN1Integer s;
-      try {
-        r = (ASN1Integer) seq.getObjectAt(0);
-        s = (ASN1Integer) seq.getObjectAt(1);
-      } catch (ClassCastException e) {
-        return null;
-      } finally {
-        decoder.close();
-      }
-      // OpenSSL deviates from the DER spec by interpreting these values as unsigned, though they should not be
-      // Thus, we always use the positive versions. See: http://r6.ca/blog/20111119T211504Z.html
-      return EcDsaSignature.builder()
-        .r(r.getPositiveValue())
-        .s(s.getPositiveValue())
-        .build();
+    Objects.requireNonNull(bytes);
+
+    final BigInteger r;
+    final BigInteger s;
+    try (ASN1InputStream decoder = new ASN1InputStream(bytes)) {
+      final ASN1Primitive primitive = decoder.readObject();
+      Preconditions.checkArgument(primitive instanceof ASN1Sequence, "Signature is not a DER SEQUENCE.");
+      final ASN1Sequence sequence = (ASN1Sequence) primitive;
+      Preconditions.checkArgument(sequence.size() == 2, "Signature must contain exactly r and s.");
+      final ASN1Encodable encodedR = sequence.getObjectAt(0);
+      final ASN1Encodable encodedS = sequence.getObjectAt(1);
+      Preconditions.checkArgument(
+        encodedR instanceof ASN1Integer && encodedS instanceof ASN1Integer, "r or s have the wrong type."
+      );
+      r = ((ASN1Integer) encodedR).getValue();
+      s = ((ASN1Integer) encodedS).getValue();
     } catch (IOException e) {
-      throw new RuntimeException(e);
+      throw new IllegalArgumentException("Signature is not valid DER.", e);
     }
+
+    // Throws IllegalArgumentException via isStrictlyCanonical() if r or s is out of range.
+    final EcDsaSignature signature = EcDsaSignature.builder().r(r).s(s).build();
+
+    // The parser above accepts encodings that are not canonical DER (and ignores anything after the SEQUENCE), and
+    // isStrictlyCanonical() only sees the re-encoded r and s. Comparing the re-encoding with the input closes that
+    // gap: exactly one byte string encodes any given (r, s).
+    Preconditions.checkArgument(
+      Arrays.equals(signature.der().toByteArray(), bytes), "Signature is not canonically DER encoded."
+    );
+    return signature;
   }
 
   /**

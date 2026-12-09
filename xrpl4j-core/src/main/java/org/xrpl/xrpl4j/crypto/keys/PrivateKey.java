@@ -21,10 +21,12 @@ package org.xrpl.xrpl4j.crypto.keys;
  */
 
 import com.google.common.base.Preconditions;
+import com.google.common.io.BaseEncoding;
 import org.xrpl.xrpl4j.codec.addresses.KeyType;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByte;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -63,6 +65,14 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
    * The length, in bytes, of a private key's natural (un-prefixed) value: 32 bytes for both ed25519 and secp256k1.
    */
   public static final int LENGTH = 32;
+
+  /**
+   * The order (N) of the secp256k1 curve, as 32 big-endian bytes. Valid secp256k1 private keys are in the range
+   * [1, N-1].
+   */
+  private static final byte[] SECP256K1_N = BaseEncoding.base16().decode(
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141"
+  );
 
   private final UnsignedByteArray value;
 
@@ -148,13 +158,43 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
       "Byte values passed to this constructor must be 32 bytes long, with no prefix."
     );
 
-    // NOTE: We do not do any further sanity checking of `value` (e.g., converting to a BigInteger and checking if it's
-    // in the proper range of [1, N-1]) on grounds that any particular underlying implementation will enforce these
-    // invariants for us, and will likely be more correct than we would.
-
     // Note: `UnsignedByteArray#toByteArray` will perform a copy, which is what we want in order to enforce
     // immutability of this PrivateKey (because Java 8 doesn't support immutable byte arrays).
-    this.value = UnsignedByteArray.of(value.toByteArray()); // <- Always copy to ensure immutability
+    final byte[] valueBytes = value.toByteArray(); // <- Always copy to ensure immutability
+
+    // A secp256k1 private key is a scalar that must be in the range [1, N-1], so reject anything else here instead of
+    // deferring to whichever signing or key-derivation implementation eventually consumes this key. No equivalent check
+    // exists for ed25519 because every 32-byte value is a valid ed25519 private key.
+    if (keyType == KeyType.SECP256K1 && !isValidSecp256k1Scalar(valueBytes)) {
+      Arrays.fill(valueBytes, (byte) 0); // <- Don't leave a copy of the rejected bytes in memory.
+      throw new IllegalArgumentException(
+        "secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve."
+      );
+    }
+
+    this.value = UnsignedByteArray.of(valueBytes);
+  }
+
+  /**
+   * Determines if the supplied bytes, interpreted as an unsigned big-endian integer, are in the range [1, N-1], where N
+   * is the order of the secp256k1 curve. The comparison is done on the bytes directly (instead of via a
+   * {@link java.math.BigInteger}) so that no additional copy of the key material is created.
+   *
+   * @param scalarBytes A byte array of length {@link #LENGTH}.
+   *
+   * @return {@code true} if the bytes are a valid secp256k1 private key; {@code false} otherwise.
+   */
+  private static boolean isValidSecp256k1Scalar(final byte[] scalarBytes) {
+    boolean nonZero = false;
+    int comparedToN = 0; // <- Negative if scalar < N; zero if equal (so far); positive if scalar > N.
+    for (int i = 0; i < LENGTH; i++) {
+      final int scalarByte = scalarBytes[i] & 0xFF;
+      nonZero |= scalarByte != 0;
+      if (comparedToN == 0) {
+        comparedToN = scalarByte - (SECP256K1_N[i] & 0xFF);
+      }
+    }
+    return nonZero && comparedToN < 0;
   }
 
   /**

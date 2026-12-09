@@ -637,8 +637,6 @@ public abstract class AbstractIT {
         continue; // <-- Try again, up to the loop guard above.
       }
 
-      logSubmitResult(paymentResult);
-
       this.scanForResult(
         () -> getValidatedTransaction(
           paymentResult.transactionResult().hash(),

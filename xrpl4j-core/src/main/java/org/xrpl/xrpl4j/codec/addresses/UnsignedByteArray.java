@@ -171,12 +171,20 @@ public class UnsignedByteArray implements Destroyable {
   }
 
   /**
-   * Get the underlying {@link List} of {@link UnsignedByte}s for this {@link UnsignedByteArray}.
+   * Get a read-only view of the {@link UnsignedByte}s in this {@link UnsignedByteArray}.
    *
-   * @return The underlying {@link List} of {@link UnsignedByte}s.
+   * <p>The returned {@link List} cannot be modified: adding, removing or replacing an element throws
+   * {@link UnsupportedOperationException}. This stops a caller from inserting an {@link UnsignedByte} that this array
+   * did not allocate (e.g., a shared static constant), which {@link #destroy()} would then zero. Use
+   * {@link #append(UnsignedByte)} or {@link #set(int, UnsignedByte)} to change this array; both copy their input.
+   *
+   * <p>The view is not a copy. It reflects later changes to this array, and its elements are this array's own
+   * {@link UnsignedByte} instances (see {@link #get(int)}).
+   *
+   * @return An unmodifiable {@link List} view of the {@link UnsignedByte}s in this array.
    */
   public List<UnsignedByte> getUnsignedBytes() {
-    return unsignedBytes;
+    return Collections.unmodifiableList(unsignedBytes);
   }
 
   /**
@@ -215,9 +223,21 @@ public class UnsignedByteArray implements Destroyable {
   /**
    * Gets the {@link UnsignedByte} at a given index.
    *
+   * <p>This returns the instance stored in this array, not a copy, so destroying the returned {@link UnsignedByte}
+   * zeroes that byte in this array, and destroying this array zeroes the returned {@link UnsignedByte}. This is
+   * deliberate:
+   * <ul>
+   *   <li>The byte belongs to this array, and a caller that holds this array can already change it via
+   *   {@link #set(int, UnsignedByte)} or {@link #destroy()}, so returning it exposes nothing new.</li>
+   *   <li>It cannot become shared between two arrays, because every method that stores an {@link UnsignedByte} copies
+   *   it first.</li>
+   *   <li>Copying would allocate a new {@link UnsignedByte} on every indexed read.</li>
+   * </ul>
+   * Callers that need an independent value can use {@link UnsignedByte#of(UnsignedByte)}.
+   *
    * @param index The index of the {@link UnsignedByte} to get.
    *
-   * @return The {@link UnsignedByte} at the given index.
+   * @return The {@link UnsignedByte} stored at the given index.
    */
   public UnsignedByte get(int index) {
     return unsignedBytes.get(index);

@@ -312,4 +312,38 @@ public class UnsignedByteArrayTest {
     assertThat(source.hexValue()).isEqualTo("0102");
     assertThat(source.isDestroyed()).isFalse();
   }
+
+  @Test
+  void getUnsignedBytesIsUnmodifiable() {
+    UnsignedByte shared = UnsignedByte.of(0xED);
+    UnsignedByteArray array = UnsignedByteArray.of(new byte[] {1, 2});
+    List<UnsignedByte> view = array.getUnsignedBytes();
+
+    assertThrows(UnsupportedOperationException.class, () -> view.add(shared));
+    assertThrows(UnsupportedOperationException.class, () -> view.set(0, shared));
+    assertThrows(UnsupportedOperationException.class, () -> view.remove(0));
+    assertThrows(UnsupportedOperationException.class, view::clear);
+
+    array.destroy();
+    assertThat(shared.asInt()).isEqualTo(0xED);
+    assertThat(shared.isDestroyed()).isFalse();
+  }
+
+  @Test
+  void getUnsignedBytesReflectsLaterChanges() {
+    UnsignedByteArray array = UnsignedByteArray.of(new byte[] {1});
+    List<UnsignedByte> view = array.getUnsignedBytes();
+
+    array.append(UnsignedByte.of(2));
+    assertThat(view).hasSize(2);
+  }
+
+  @Test
+  void getReturnsTheStoredInstance() {
+    UnsignedByteArray array = UnsignedByteArray.of(new byte[] {(byte) 0xED});
+
+    // Documented behavior: `get` does not copy, so a change to the returned byte is a change to the array.
+    array.get(0).destroy();
+    assertThat(array.hexValue()).isEqualTo("00");
+  }
 }

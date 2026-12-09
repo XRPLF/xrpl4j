@@ -36,7 +36,8 @@ Version 7.0.0 introduces several breaking changes:
 13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
     `MismatchedInputException` instead of being coerced.
 14. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
-    copy instead of a live view, and `new UnsignedByteArray(List)` copies the list instead of wrapping it.
+    copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
+    `getUnsignedBytes()` returns a read-only view.
 
 ## Breaking Changes
 
@@ -585,16 +586,23 @@ assertThat(metadata.deliveredAmount()).isEmpty();
 
 `UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
 given, so destroying one array could zero bytes that another array, or a shared constant such as
-`PrivateKey.ED2559_PREFIX`, still used. Every method that takes or returns `UnsignedByte`s now copies them. No signature
-changed, so nothing fails at compile time. Two changes can alter the behavior of existing code:
+`PrivateKey.ED2559_PREFIX`, still used. Every method that stores an `UnsignedByte` in an array, or builds a new array
+from an existing one, now copies it. No signature changed, so nothing fails at compile time. Three changes can alter the
+behavior of existing code:
 
 - `slice(int, int)` returned a live view of its parent. Writing to the slice with `set()`, or calling `destroy()` on it,
   changed the parent. It now returns an independent copy, and the parent is unaffected.
 - `new UnsignedByteArray(List<UnsignedByte>)` wrapped the caller's list. Elements added to or removed from that list
   afterwards showed up in the array. The constructor now copies the list and each element.
+- `getUnsignedBytes()` returned the array's backing list, so a caller could add, remove or replace elements through it.
+  It now returns a read-only view, and those calls throw `UnsupportedOperationException`. Change the array with
+  `append()` or `set()` instead.
 
 `of(UnsignedByte...)`, `append(UnsignedByte)`, `append(UnsignedByteArray)`, `set(int, UnsignedByte)` and `reverse()`
 copy in the same way, so the instance stored in the array is no longer the instance that was passed in.
+
+`get(int)` is unchanged. It returns the array's own `UnsignedByte`, not a copy, so destroying the returned byte zeroes
+that byte in the array. The elements of the `getUnsignedBytes()` view are the array's own instances in the same way.
 
 **Migration:**
 
@@ -610,6 +618,12 @@ buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
 
 // After (v7.0.0): write to the parent at the absolute index
 buffer.set(4, UnsignedByte.of(0x01));
+
+// Before (v6.x.x): elements could be added through the backing list
+bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
+
+// After (v7.0.0): the list is read-only, so append to the array
+bytes.append(UnsignedByte.of(0x01));
 ```
 
 ## Backward Compatibility

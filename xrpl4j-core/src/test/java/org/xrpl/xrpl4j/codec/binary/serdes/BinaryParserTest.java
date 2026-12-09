@@ -43,6 +43,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.binary.XrplBinaryCodec;
 import org.xrpl.xrpl4j.codec.binary.types.BlobType;
+import org.xrpl.xrpl4j.model.jackson.ObjectMapperFactory;
 
 import java.util.Random;
 import java.util.stream.IntStream;
@@ -267,7 +268,7 @@ class BinaryParserTest {
       "}";
 
     XrplBinaryCodec codec = XrplBinaryCodec.getInstance();
-    ObjectMapper objectMapper = new ObjectMapper();
+    ObjectMapper objectMapper = ObjectMapperFactory.create();
     JsonNode decoded = objectMapper.readTree(codec.decode(codec.encode(json)));
 
     assertThat(decoded.at("/Memos/0/Memo/MemoData").asText()).isEqualTo(memoHex);
@@ -286,9 +287,7 @@ class BinaryParserTest {
     BinaryParser parser = new BinaryParser(sink.hexValue() + sentinelHex);
 
     assertThat(parser.readVariableLengthLength()).as("decoded length for %d", length).isEqualTo(length);
-    if (length > 0) {
-      assertThat(parser.read(length).hexValue()).as("payload for %d", length).isEqualTo(expectedPayloadHex);
-    }
+    assertThat(parser.read(length).hexValue()).as("payload for %d", length).isEqualTo(expectedPayloadHex);
     assertThat(parser.readUInt8().intValue()).as("cursor must land on the sentinel for %d", length).isEqualTo(0x5A);
     assertThat(parser.hasMore()).as("nothing after the sentinel for %d", length).isFalse();
   }

@@ -23,6 +23,20 @@ Version 7.0.0 introduces several breaking changes:
    `Optional<String>`.
 5. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
    since rippled omits this field when it cannot compute a valid age.
+6. **`ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally** — the xrpld-specific `ZonedDateTime`
+   handling is now bound only to the xrpld date fields that need it.
+7. **`Batch.batchSigners()` validation now matches XLS-56 exactly.**
+8. **`NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed.**
+9. **`ObjectMapperFactory` no longer configures mapper-wide features** — behaviors now live on `Xrpl4jModule` and
+   on the xrpl4j types themselves.
+10. **`BinaryParser` and `BinarySerializer` throw `IllegalArgumentException`** instead of `Error` on a reserved VL first
+    byte and on encode overflow.
+11. **`BinaryParser` variable-length constants renamed.**
+12. **`BinaryParser` rejects VL lengths above 918,744.**
+13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
+    `MismatchedInputException` instead of being coerced.
+14. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
+    `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
 
 ## Breaking Changes
 
@@ -528,7 +542,46 @@ A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryC
 more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
 these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
 
-### 13. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
+### 13. XRP drops amounts now reject non-standard formats
+
+Deserializers for drops-denominated fields (`XrpCurrencyAmount`, scalar `CurrencyAmount` fields such as
+`Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`) previously relied on Jackson's lenient
+numeric coercion (`getValueAsLong()`, `TextNode.asLong()`), which silently accepted non-standard strings and
+coerced them into a drops value that may not match what a caller had already validated against the raw input.
+Strings such as `"1e6"`, `"1.0"`, `"+5"`, and `"0001000000"`, and float JSON tokens such as `1000000.0`, now throw
+`MismatchedInputException` instead of being parsed. This includes strings that were previously read as zero drops,
+such as `"abc"` and `""`. Boolean tokens on scalar `CurrencyAmount` fields (e.g. `"Amount": true`) are rejected too.
+Bare JSON integers (e.g. `"Amount": 10`) are still accepted and read the same as the equivalent string.
+
+The legacy pre-XRPFees `SetFee.BaseFee` field is a hex string. It now must be a string token of 1-16 ASCII hex digits
+whose value does not exceed the maximum number of drops; anything else (non-string tokens, non-ASCII digits,
+over-long or over-max values) throws `MismatchedInputException`.
+
+The `"unavailable"` literal is now accepted only for `delivered_amount`; on any other drops field it throws.
+
+This also changes `TransactionMetadata.deliveredAmount()` for the `"unavailable"` sentinel that xrpld reports for
+pre-2014 payments whose delivered amount cannot be determined: it now deserializes to `Optional.empty()` instead
+of `Optional.of(XrpCurrencyAmount.ofDrops(0))`. Because of this, an empty `deliveredAmount()` no longer implies that
+the transaction is not a payment: it can also mean the amount is unavailable.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-standard strings were silently coerced
+Payment payment = objectMapper.readValue(json, Payment.class); // "Amount": "1e6" -> 1,000,000 drops
+
+// After (v7.0.0): non-standard strings are rejected
+assertThatThrownBy(() -> objectMapper.readValue(json, Payment.class))
+  .isInstanceOf(MismatchedInputException.class);
+
+// Before (v6.x.x): "unavailable" delivered_amount read as zero drops
+CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmount.ofDrops(0)
+
+// After (v7.0.0): "unavailable" delivered_amount is empty
+assertThat(metadata.deliveredAmount()).isEmpty();
+```
+
+### 14. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
 
 `BinaryParser.read(int bytesToRead)` previously threw `IndexOutOfBoundsException` from
 `cursor >= hex.length()` when the cursor had already run past the end of the buffer, and otherwise fell through

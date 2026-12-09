@@ -137,6 +137,9 @@ class DelegateSetTransactionResultFixtureTest {
         transactionTypePermission -> transactionTypePermission.transactionType(),
         granularPermissionValue -> {
           throw new AssertionError("Expected only transaction type permissions");
+        },
+        unknownPermission -> {
+          throw new AssertionError("Expected only transaction type permissions");
         }
       ))
       .collect(Collectors.toList());

@@ -35,6 +35,8 @@ Version 7.0.0 introduces several breaking changes:
 12. **`BinaryParser` rejects VL lengths above 918,744.**
 13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
     `MismatchedInputException` instead of being coerced.
+14. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
+    `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
 
 ## Breaking Changes
 
@@ -578,6 +580,48 @@ CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmoun
 // After (v7.0.0): "unavailable" delivered_amount is empty
 assertThat(metadata.deliveredAmount()).isEmpty();
 ```
+
+### 14. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
+
+`BinaryParser.read(int bytesToRead)` previously threw `IndexOutOfBoundsException` from
+`cursor >= hex.length()` when the cursor had already run past the end of the buffer, and otherwise fell through
+into `peek()` and surfaced a `StringIndexOutOfBoundsException` from `String.substring()` when the requested
+length overran the remaining input. Both paths are now a single up-front check that throws
+`IllegalArgumentException` and names the shortfall:
+
+```
+tried to read <bytesToRead> byte(s) but only <remainingBytes> remain
+```
+
+This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 10 and 12.
+
+A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
+buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
+
+A read that fails the check also leaves the cursor where it was. Previously, a read that overran the
+remaining input moved the cursor past every byte that was left before it threw, so after
+`new BinaryParser("00").read(2)` throws, `hasMore()` now returns `true` where it used to return `false`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.read(n);
+} catch (IndexOutOfBoundsException e) {
+  // handle truncated input
+}
+
+// After (v7.0.0):
+try {
+  parser.read(n);
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
+```
+
+Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
+should also switch to `IllegalArgumentException`.
 
 ## Backward Compatibility
 

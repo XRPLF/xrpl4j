@@ -305,6 +305,29 @@ public abstract class AbstractIT {
       .until(ledgerObjectSupplier::get, is(notNullValue()));
   }
 
+  /**
+   * Reads a ledger entry, retrying while the server reports an error. Intended for reads that are pinned to a
+   * specific ledger index: a server in a cluster can briefly lag behind the node that reported that ledger as
+   * validated, and will report the ledger as not found until it catches up.
+   *
+   * @param params The {@link LedgerEntryRequestParams} to request.
+   * @param <T>    The type of {@link LedgerObject} that is expected.
+   *
+   * @return A {@link LedgerEntryResult}.
+   */
+  protected <T extends LedgerObject> LedgerEntryResult<T> scanForLedgerEntry(LedgerEntryRequestParams<T> params) {
+    Objects.requireNonNull(params);
+    return this.scanForResult(
+      () -> {
+        try {
+          return xrplClient.ledgerEntry(params);
+        } catch (JsonRpcClientErrorException e) {
+          throw new RuntimeException(e.getMessage(), e);
+        }
+      }
+    );
+  }
+
   protected AccountObjectsResult getValidatedAccountObjects(Address classicAddress) {
     try {
       AccountObjectsRequestParams params = AccountObjectsRequestParams.builder()

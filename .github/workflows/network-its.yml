@@ -1,0 +1,182 @@
+name: xrpl4j-network-ITs
+
+# Runs the integration tests against the live XRPL networks (Devnet, Testnet, and Clio). These
+# networks change and misbehave independently of this repository, so they do not gate pushes or
+# pull requests (see workflow.yml, which only tests against a local xrpld container). Instead this
+# workflow runs on a schedule, and a failed scheduled run files a GitHub issue.
+on:
+  schedule:
+    # 07:00 UTC every 4th day of the month (the 1st, 5th, ... 29th). The count restarts on the 1st,
+    # so the gap across a month boundary is 1 to 3 days instead of 4.
+    - cron: '0 7 */4 * *'
+  # Adds a "Run workflow" button on the Actions tab, to run against any branch on demand.
+  workflow_dispatch:
+  # Lets the release pipeline run these tests as a gate on the commit being released. The calling
+  # job must grant `contents: read`, `actions: read` and `issues: write`: GitHub rejects a called
+  # workflow whose jobs ask for more than the caller has, even for a job that ends up skipped (as
+  # report_failure is on anything but a scheduled run).
+  workflow_call:
+    inputs:
+      git_ref:
+        description: "Git ref to test (defaults to the triggering ref)"
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  FAILURE_LABEL: network-its-failure
+
+jobs:
+  build_devnet_its:
+    runs-on: ubuntu-latest
+    steps:
+      # Checks-out the repository under $GITHUB_WORKSPACE
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
+      # Set up Java 8
+      - name: Set up JDK 8
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '8'
+          cache: 'maven'
+      - name: Build
+        run: mvn clean install -Dmaven.javadoc.skip=true -DuseDevnet
+
+  build_testnet_reporting_its:
+    runs-on: ubuntu-latest
+    steps:
+      # Checks-out the repository under $GITHUB_WORKSPACE
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
+      # Set up Java 8
+      - name: Set up JDK 8
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '8'
+          cache: 'maven'
+      - name: Build
+        run: mvn clean install -Dmaven.javadoc.skip=true -DuseTestnet
+
+  build_testnet_clio_its:
+    runs-on: ubuntu-latest
+    steps:
+      # Checks-out the repository under $GITHUB_WORKSPACE
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
+      # Set up Java 26; required for Clio's TLS certificates to be honored by ITs
+      - name: Set up JDK 26
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '26'
+          cache: 'maven'
+      - name: Build
+        # -DuseClioTestnet routes the main IT suite (via AbstractIT) to the Clio testnet node.
+        # -DuseClioMainnet is independent: it routes mainnet-specific tests (AccountTransactionsIT,
+        # LedgerResultIT) to the Clio mainnet node. The two flags are evaluated by separate factory
+        # methods and do not conflict. See https://github.com/XRPLF/xrpl4j/issues/789 for a ticket
+        # that detangles this.
+        run: mvn clean install -Dmaven.javadoc.skip=true -DuseClioTestnet -DuseClioMainnet
+
+  # Runs the confidential MPT ITs (mpt-crypto native libraries, loaded via JNA) on the platforms
+  # that cannot run a local xrpld container: ARM macOS runners cannot run Docker at all, and
+  # Windows runners cannot run Linux containers. The other platforms run these ITs against a local
+  # xrpld on every push (see build_confidential_native_its in workflow.yml).
+  build_confidential_native_devnet_its:
+    name: confidential_native_${{ matrix.platform }}_devnet
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Temurin doesn't ship JDK 8 for macOS ARM64, so we use JDK 11 there.
+          - os: macos-15
+            platform: darwin-aarch64
+            java: '11'
+          - os: windows-latest
+            platform: win32-x86-64
+            java: '8'
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Checks-out the repository under $GITHUB_WORKSPACE
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.git_ref }}
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: ${{ matrix.java }}
+          cache: 'maven'
+      - name: Build and run unit tests
+        run: mvn clean install -DskipITs -Dmaven.javadoc.skip=true
+      - name: Run Confidential MPT ITs
+        run: mvn -pl xrpl4j-integration-tests verify -Dit.test='Confidential*IT' -Dfailsafe.failIfNoSpecifiedTests=true -DuseDevnet -Dmaven.javadoc.skip=true
+
+  # Files (or updates) a GitHub issue when a scheduled run fails. Manual runs are excluded: whoever
+  # pressed the button is already watching the result, and may be running an unmerged branch.
+  report_failure:
+    needs:
+      - build_devnet_its
+      - build_testnet_reporting_its
+      - build_testnet_clio_its
+      - build_confidential_native_devnet_its
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: File or update the failure issue
+        run: |
+          set -euo pipefail
+
+          FAILED_JOBS="$(gh api --paginate \
+            "repos/${GH_REPO}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
+            --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')"
+
+          BODY_FILE="$(mktemp)"
+          {
+            echo "The scheduled integration tests against the live XRPL networks failed."
+            echo
+            echo "- Run: ${RUN_URL}"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo
+            echo "Failed jobs:"
+            echo
+            echo "${FAILED_JOBS:-"- (none reported; see the run)"}"
+            echo
+            echo "These jobs do not run on pushes or pull requests, so the cause is either a change"
+            echo "merged since the last green scheduled run or a change on the network itself."
+            echo "Re-run the failed jobs first to rule out a transient network problem."
+          } > "${BODY_FILE}"
+
+          gh label create "${FAILURE_LABEL}" --force --color B60205 \
+            --description "A scheduled run of the live-network integration tests failed"
+
+          # One open issue at a time: a run that fails while an issue is already open adds a
+          # comment to it instead of filing a duplicate.
+          EXISTING="$(gh issue list --state open --label "${FAILURE_LABEL}" --limit 1 \
+            --json number --jq '.[0].number // empty')"
+
+          if [[ -n "${EXISTING}" ]]; then
+            gh issue comment "${EXISTING}" --body-file "${BODY_FILE}"
+          else
+            gh issue create --label "${FAILURE_LABEL}" \
+              --title "Scheduled network integration tests failed" \
+              --body-file "${BODY_FILE}"
+          fi

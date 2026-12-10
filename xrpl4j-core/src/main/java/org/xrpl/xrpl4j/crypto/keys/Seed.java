@@ -30,6 +30,8 @@ import org.bouncycastle.crypto.ec.CustomNamedCurves;
 import org.bouncycastle.crypto.params.ECDomainParameters;
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
+import org.bouncycastle.math.ec.ECAlgorithms;
+import org.bouncycastle.math.ec.ECPoint;
 import org.xrpl.xrpl4j.codec.addresses.AddressBase58;
 import org.xrpl.xrpl4j.codec.addresses.Base58;
 import org.xrpl.xrpl4j.codec.addresses.Decoded;
@@ -399,7 +401,8 @@ public interface Seed extends javax.security.auth.Destroyable {
        * Static constants for Secp256k1. These are sourced from {@link CustomNamedCurves} (not {@code SECNamedCurves})
        * so that the secret-scalar point multiplications below run on BouncyCastle's fixed-limb {@code SecP256K1Curve}
        * instead of the generic, BigInteger-backed {@code ECCurve.Fp}, whose field arithmetic timing can vary with
-       * operand values.
+       * operand values. The curve is only half of the protection: those multiplications must also go through
+       * {@link #multiplyGeneratorBySecret(BigInteger)} so that they use a constant-time multiplier.
        *
        * <p>These deliberately do not reference {@code BcKeyUtils.PARAMS}, even though that constant resolves to the
        * same curve. {@code BcKeyUtils} registers the BouncyCastle JCE provider in a static initializer, and seed-based
@@ -476,9 +479,26 @@ public interface Seed extends javax.security.auth.Destroyable {
         Objects.requireNonNull(privateKey);
 
         UnsignedByteArray unpaddedBytes = UnsignedByteArray.of(
-          EC_DOMAIN_PARAMETERS.getG().multiply(privateKey).getEncoded(true));
+          multiplyGeneratorBySecret(privateKey).getEncoded(true));
 
         return Secp256k1.withZeroPrefixPadding(unpaddedBytes, 33); // <-- Ensure returned UBA has 33 bytes.
+      }
+
+      /**
+       * Multiply the secp256k1 generator point by a secret scalar.
+       *
+       * <p>This uses {@link ECAlgorithms#multiplySecret(ECPoint, BigInteger)} rather than
+       * {@link ECPoint#multiply(BigInteger)}. The latter dispatches to the curve's default multiplier, which for
+       * secp256k1 is BouncyCastle's variable-time {@code GLVMultiplier}, so its timing can leak bits of the scalar.
+       * {@code multiplySecret} uses BouncyCastle's {@code ECConstantTimeMultiplier}, whose timing is independent of the
+       * scalar when the curve has fixed-limb field arithmetic (see {@link #EC_PARAMETERS}).
+       *
+       * @param secretScalar A {@link BigInteger} secret scalar in the range [0, N-1].
+       *
+       * @return The {@link ECPoint} that results from multiplying G by {@code secretScalar}.
+       */
+      private static ECPoint multiplyGeneratorBySecret(final BigInteger secretScalar) {
+        return ECAlgorithms.multiplySecret(EC_DOMAIN_PARAMETERS.getG(), secretScalar);
       }
 
       /**
@@ -498,7 +518,7 @@ public interface Seed extends javax.security.auth.Destroyable {
         }
 
         UnsignedByteArray publicGen = UnsignedByteArray
-          .of(EC_DOMAIN_PARAMETERS.getG().multiply(privateGen).getEncoded(true));
+          .of(multiplyGeneratorBySecret(privateGen).getEncoded(true));
         return deriveScalar(publicGen, accountNumber)
           .add(privateGen)
           .mod(EC_DOMAIN_PARAMETERS.getN());

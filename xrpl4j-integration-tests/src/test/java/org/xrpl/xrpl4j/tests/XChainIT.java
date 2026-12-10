@@ -40,7 +40,6 @@ import org.xrpl.xrpl4j.model.ledger.XChainCreateAccountAttestation;
 import org.xrpl.xrpl4j.model.ledger.XChainCreateAccountProofSig;
 import org.xrpl.xrpl4j.model.ledger.XChainOwnedClaimIdObject;
 import org.xrpl.xrpl4j.model.ledger.XChainOwnedCreateAccountClaimIdObject;
-import org.xrpl.xrpl4j.model.ledger.XrpIssue;
 import org.xrpl.xrpl4j.model.transactions.AccountSet;
 import org.xrpl.xrpl4j.model.transactions.AccountSet.AccountSetFlag;
 import org.xrpl.xrpl4j.model.transactions.Address;
@@ -75,14 +74,8 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 
-@Disabled("Current xrpld no longer supports XChain: XRPLF/rippled#8255 removed the XChainBridge amendment.")
+@Disabled("XChainBridge was removed from xrpld (XRPLF/rippled#8255).")
 public class XChainIT extends AbstractIT {
-
-  static boolean shouldRun() {
-    return System.getProperty("useTestnet") != null ||
-      System.getProperty("useDevnet") != null ||
-      System.getProperty("useClioTestnet") != null;
-  }
 
   TestBridge testBridge;
 
@@ -453,19 +446,9 @@ public class XChainIT extends AbstractIT {
       )
     );
 
-    Address issuer = iouBridge.bridge().issuingChainIssue().map(
-      xrpIssue -> {
-        throw new IllegalStateException("Expected IouIssue but got XrpIssue");
-      },
-      iouIssue -> iouIssue.issuer(),
-      mptIssue -> {
-        throw new IllegalStateException("Expected IouIssue but got MptIssue");
-      }
-    );
-
     BigDecimal initialBalance = new BigDecimal(this.getValidatedAccountLines(
       destination.publicKey().deriveAddress(),
-      issuer
+      ((IouIssue) iouBridge.bridge().issuingChainIssue()).issuer()
     ).lines().get(0).balance());
 
     addClaimAttestation(
@@ -480,7 +463,7 @@ public class XChainIT extends AbstractIT {
 
     BigDecimal finalBalance = new BigDecimal(this.getValidatedAccountLines(
       destination.publicKey().deriveAddress(),
-      issuer
+      ((IouIssue) iouBridge.bridge().issuingChainIssue()).issuer()
     ).lines().get(0).balance());
 
     assertThat(finalBalance).isEqualTo(

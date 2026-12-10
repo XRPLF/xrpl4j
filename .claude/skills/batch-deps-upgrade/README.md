@@ -19,6 +19,7 @@ Run at different times:
 
 - `gh auth login` — needed to list and close open Dependabot PRs
 - Maven 3.x and JDK 8+ in `$PATH`
+- Docker daemon running — the integration tests start an xrpld container
 - Atlassian MCP available — needed to read the Semgrep tickets and later comment on and close them
 
 ## `/batch-deps-upgrade` — build the batch
@@ -29,7 +30,7 @@ From the xrpl4j repo root, start a new Claude Code session and run:
 /batch-deps-upgrade
 ```
 
-It discovers the open Dependabot PRs and Semgrep tickets, applies the upgrades to `pom.xml` (properties, dependency versions, plugin versions), validates with `mvn clean install` (unit tests and integration tests — requires a local rippled Docker container), and writes `code-changes.md`, `pr-description.md` and `close-list.md` plus a commit message. It creates the branch but does not commit, and writes nothing outside the repo.
+It discovers the open Dependabot PRs and Semgrep tickets, applies the upgrades to `pom.xml` (properties, dependency versions, plugin versions), validates with `mvn clean install` (unit tests and integration tests — Testcontainers starts an `xrplf/xrpld:develop` container, so it needs a running Docker daemon), and writes `code-changes.md`, `pr-description.md` and `close-list.md` plus a commit message. It creates the branch but does not commit, and writes nothing outside the repo.
 
 Then, by hand:
 

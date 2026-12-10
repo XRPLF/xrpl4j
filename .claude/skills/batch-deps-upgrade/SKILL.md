@@ -61,6 +61,7 @@ Run the build and test suite in order:
 
 1. `mvn clean install`
    - This compiles all modules, runs checkstyle, runs unit tests, and runs integration tests
+   - The integration tests start xrpld through Testcontainers, so the Docker daemon must be running. They use the `XRPLD_DOCKER_IMAGE` environment variable, or `xrplf/xrpld:develop` when it is unset. Only CI reads `.github/xrpld-image.env`: if it sets `XRPLD_PRIVATE_VERSION`, log in to `registry.gitlab.com` and export `XRPLD_DOCKER_IMAGE=registry.gitlab.com/ripple/xrpledger/xrpld_package_deploy/xrpld-private:private-<version>` before running Maven, as the README describes. If you can't pull it, say so and stop rather than test against a different node.
 2. If step 1 fails, **attempt to fix the breaking change with code modifications before rolling back**. Common patterns for Java/Maven:
    - **Removed or renamed API** (e.g., a method removed in a major version): update call sites to use the new API
    - **Changed constructor or builder pattern**: adapt usage to the new API

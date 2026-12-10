@@ -9,8 +9,8 @@ import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.immutables.value.Value;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledIf;
 import org.xrpl.xrpl4j.client.JsonRpcClientErrorException;
 import org.xrpl.xrpl4j.crypto.keys.KeyPair;
 import org.xrpl.xrpl4j.crypto.keys.Seed;
@@ -75,7 +75,7 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 
 
-@DisabledIf(value = "shouldRun", disabledReason = "XChainIT only runs with local rippled nodes.")
+@Disabled("Current xrpld no longer supports XChain: XRPLF/rippled#8255 removed the XChainBridge amendment.")
 public class XChainIT extends AbstractIT {
 
   static boolean shouldRun() {

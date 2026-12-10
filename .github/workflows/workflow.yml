@@ -19,7 +19,7 @@ jobs:
         id: resolve
         env:
           IMAGE_CONFIG_FILE: .github/xrpld-image.env
-          DEFAULT_IMAGE: rippleci/xrpld:develop
+          DEFAULT_IMAGE: xrplf/xrpld:develop
           PRIVATE_IMAGE_REPO: registry.gitlab.com/ripple/xrpledger/xrpld_package_deploy/xrpld-private
           GITLAB_REGISTRY_USERNAME: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           GITLAB_REGISTRY_TOKEN: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
@@ -259,7 +259,7 @@ jobs:
             java: '8'
             network: local-rippled
             it_flags: ''
-          # The rippleci/xrpld image is published for linux/amd64 only, so the ARM Linux runner
+          # The xrplf/xrpld image is published for linux/amd64 only, so the ARM Linux runner
           # registers QEMU binfmt handlers to run the amd64 rippled container under emulation.
           - os: ubuntu-24.04-arm
             platform: linux-aarch64

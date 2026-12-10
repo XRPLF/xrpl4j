@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 
 import java.io.IOException;
 import java.math.BigInteger;
@@ -183,6 +184,42 @@ class EcDsaSignatureTest {
         .build()
     );
     assertThat(illegalArgumentException.getMessage()).isEqualTo("Signature is the wrong length.");
+  }
+
+  /**
+   * The first two checks in {@link EcDsaSignature#isStrictlyCanonical()} guard the encoding that {@code der()}
+   * produces. The generated implementation always derives {@code der()} from {@code r} and {@code s}, so those checks
+   * can only fail for an implementation that supplies its own encoding, as this test does.
+   */
+  @ParameterizedTest
+  @CsvSource(value = {
+    "30050201010201,Signature is the wrong length.", // 7 bytes
+    "3106020101020101,Signature has the wrong type or length prefix.", // SET, not SEQUENCE
+    "3007020101020101,Signature has the wrong type or length prefix." // length byte does not match
+  })
+  void isStrictlyCanonicalChecksSuppliedDer(String derHex, String expectedMessage) {
+    final EcDsaSignature suppliedDer = new EcDsaSignature() {
+      @Override
+      public BigInteger r() {
+        return BigInteger.ONE;
+      }
+
+      @Override
+      public BigInteger s() {
+        return BigInteger.ONE;
+      }
+
+      @Override
+      public UnsignedByteArray der() {
+        return UnsignedByteArray.of(BaseEncoding.base16().decode(derHex));
+      }
+    };
+
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      suppliedDer::isStrictlyCanonical
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo(expectedMessage);
   }
 
   @Test

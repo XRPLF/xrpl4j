@@ -180,7 +180,7 @@ pathCurrency.mptIssuanceId().ifPresent(id -> { /* MPToken issuance id */ });
 
 ```java
 // New in v7.0.0: a PathCurrency for an MPToken
-PathCurrency mpt = PathCurrency.of(MptIssue.of(MpTokenIssuanceId.of("0000...")));
+PathCurrency mpt = PathCurrency.of(MptIssue.of(MpTokenIssuanceId.of("00000001A407AF5856CFF3379945D823561023E8E5CED9C9")));
 ```
 
 ### 3. Transaction Signing API
@@ -573,7 +573,7 @@ A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format c
 contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
 
 A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
-more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
+more `RuntimeException`s, as described in section 11; follow `getCause()` to reach it. Because the parser now rejects
 these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
 
 ### 14. XRP drops amounts now reject non-standard formats
@@ -627,7 +627,7 @@ length overran the remaining input. Both paths are now a single up-front check t
 tried to read <bytesToRead> byte(s) but only <remainingBytes> remain
 ```
 
-This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 10 and 12.
+This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 11 and 13.
 
 A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
 buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
@@ -718,7 +718,7 @@ Two types peek while decoding, so this is the exception that truncated input now
 - `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
 
 Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
-described in section 10; follow `getCause()` to reach it.
+described in section 11; follow `getCause()` to reach it.
 
 `BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
 past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
@@ -759,7 +759,7 @@ over the same hex instead. Code that skipped past the end and relied on a later 
 - The `Issue.XRP` constant is still available and works the same way.
 - All `TransactionSigner` method signatures are unchanged. The outer-transaction signing methods (`sign()`,
   `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and `counterpartyMultiSign()`) now
-  reject a transaction with a zero `fee()`; see [Transaction Fee Model](#3-transaction-fee-model) above.
+  reject a transaction with a zero `fee()`; see [Transaction Fee Model](#4-transaction-fee-model) above.
 
 ## Additional Resources
 

@@ -992,9 +992,6 @@ public class OfferIT extends AbstractIT {
     AccountInfoResult issuerAccountInfo = scanForResult(
       () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress())
     );
-    AccountInfoResult buyerAccountInfo = scanForResult(
-      () -> this.getValidatedAccountInfo(buyerKeyPair.publicKey().deriveAddress())
-    );
 
     // Create MPT issuance
     MpTokenIssuanceCreate issuanceCreate = MpTokenIssuanceCreate.builder()
@@ -1032,12 +1029,16 @@ public class OfferIT extends AbstractIT {
       .orElseThrow(() -> new RuntimeException("issuance create metadata did not contain issuance ID"));
 
     // Authorize buyer to hold MPT
+    AccountInfoResult freshBuyerInfo = scanForResult(
+      () -> this.getValidatedAccountInfo(buyerKeyPair.publicKey().deriveAddress())
+    );
+
     MpTokenAuthorize authorize = MpTokenAuthorize.builder()
       .account(buyerKeyPair.publicKey().deriveAddress())
-      .sequence(buyerAccountInfo.accountData().sequence())
+      .sequence(freshBuyerInfo.accountData().sequence())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee())
       .signingPublicKey(buyerKeyPair.publicKey())
-      .lastLedgerSequence(buyerAccountInfo.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
+      .lastLedgerSequence(freshBuyerInfo.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
       .mpTokenIssuanceId(mptIssuanceId)
       .build();
 

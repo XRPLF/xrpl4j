@@ -38,6 +38,7 @@ import org.xrpl.xrpl4j.model.client.ledger.LedgerEntryRequestParams;
 import org.xrpl.xrpl4j.model.client.ledger.LedgerEntryResult;
 import org.xrpl.xrpl4j.model.client.transactions.SubmitResult;
 import org.xrpl.xrpl4j.model.client.transactions.TransactionRequestParams;
+import org.xrpl.xrpl4j.model.client.transactions.TransactionResult;
 import org.xrpl.xrpl4j.model.flags.MpTokenIssuanceCreateFlags;
 import org.xrpl.xrpl4j.model.ledger.CheckObject;
 import org.xrpl.xrpl4j.model.ledger.EscrowObject;
@@ -52,6 +53,7 @@ import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceCreate;
 import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceId;
 import org.xrpl.xrpl4j.model.transactions.MptCurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.Payment;
+import org.xrpl.xrpl4j.model.transactions.Transaction;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.math.BigDecimal;
@@ -388,8 +390,8 @@ public class CheckIT extends AbstractIT {
     assertThat(authorizeResult.engineResult()).isEqualTo(SUCCESS_STATUS);
 
     // The mint below depends on this authorization having been applied.
-    this.scanForResult(
-      () -> this.getValidatedTransaction(authorizeResult.transactionResult().hash(), MpTokenAuthorize.class)
+    this.assertValidatedSuccess(
+      authorizeResult.transactionResult().hash(), MpTokenAuthorize.class
     );
 
     //////////////////////
@@ -419,8 +421,8 @@ public class CheckIT extends AbstractIT {
 
     // Without this wait the issuer account read below can still return the pre-mint sequence, which
     // the CheckCreate would then reuse.
-    this.scanForResult(
-      () -> this.getValidatedTransaction(mintResult.transactionResult().hash(), Payment.class)
+    this.assertValidatedSuccess(
+      mintResult.transactionResult().hash(), Payment.class
     );
 
     //////////////////////
@@ -598,8 +600,8 @@ public class CheckIT extends AbstractIT {
     assertThat(authorizeResult.engineResult()).isEqualTo(SUCCESS_STATUS);
 
     // The mint below depends on this authorization having been applied.
-    this.scanForResult(
-      () -> this.getValidatedTransaction(authorizeResult.transactionResult().hash(), MpTokenAuthorize.class)
+    this.assertValidatedSuccess(
+      authorizeResult.transactionResult().hash(), MpTokenAuthorize.class
     );
 
     //////////////////////
@@ -629,8 +631,8 @@ public class CheckIT extends AbstractIT {
 
     // Without this wait the issuer account read below can still return the pre-mint sequence, which
     // the CheckCreate would then reuse.
-    this.scanForResult(
-      () -> this.getValidatedTransaction(mintResult.transactionResult().hash(), Payment.class)
+    this.assertValidatedSuccess(
+      mintResult.transactionResult().hash(), Payment.class
     );
 
     //////////////////////
@@ -716,6 +718,8 @@ public class CheckIT extends AbstractIT {
     assertThat(deliveredMpt.mptIssuanceId()).isEqualTo(mptIssuanceId);
     assertThat(new BigDecimal(deliveredMpt.value()))
       .isGreaterThanOrEqualTo(new BigDecimal(deliverMin.value()));
+    assertThat(new BigDecimal(deliveredMpt.value()))
+      .isLessThanOrEqualTo(new BigDecimal(checkSendMax.value()));
 
     //////////////////////
     // Validate that the Check object was deleted
@@ -760,5 +764,14 @@ public class CheckIT extends AbstractIT {
     );
 
     assertThat(entryByIndex.node()).isEqualTo(entryByIndexUnTyped.node());
+  }
+
+  /**
+   * Waits for the given transaction to be validated and asserts that it validated with {@code tesSUCCESS}.
+   */
+  private <T extends Transaction> void assertValidatedSuccess(Hash256 hash, Class<T> transactionType) {
+    TransactionResult<T> validated = this.scanForResult(() -> this.getValidatedTransaction(hash, transactionType));
+    assertThat(validated.metadata().orElseThrow(() -> new RuntimeException("missing metadata")).transactionResult())
+      .isEqualTo(SUCCESS_STATUS);
   }
 }

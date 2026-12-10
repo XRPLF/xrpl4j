@@ -1246,9 +1246,6 @@ public class AmmIT extends AbstractIT {
     AccountInfoResult issuerAccountInfo = scanForResult(
       () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress())
     );
-    AccountInfoResult holderAccountInfo = scanForResult(
-      () -> this.getValidatedAccountInfo(holderKeyPair.publicKey().deriveAddress())
-    );
 
     // Create MPT issuance
     MpTokenIssuanceCreate issuanceCreate = MpTokenIssuanceCreate.builder()
@@ -1286,12 +1283,16 @@ public class AmmIT extends AbstractIT {
       .orElseThrow(() -> new RuntimeException("issuance create metadata did not contain issuance ID"));
 
     // Authorize holder to hold this MPT
+    AccountInfoResult freshHolderInfo = scanForResult(
+      () -> this.getValidatedAccountInfo(holderKeyPair.publicKey().deriveAddress())
+    );
+
     MpTokenAuthorize authorize = MpTokenAuthorize.builder()
       .account(holderKeyPair.publicKey().deriveAddress())
-      .sequence(holderAccountInfo.accountData().sequence())
+      .sequence(freshHolderInfo.accountData().sequence())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee())
       .signingPublicKey(holderKeyPair.publicKey())
-      .lastLedgerSequence(holderAccountInfo.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
+      .lastLedgerSequence(freshHolderInfo.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
       .mpTokenIssuanceId(mptIssuanceId)
       .build();
 
@@ -1492,14 +1493,11 @@ public class AmmIT extends AbstractIT {
   @Test
   void mptAmmClawback() throws JsonRpcClientErrorException, JsonProcessingException {
     KeyPair issuerKeyPair = createRandomAccountEd25519();
-    KeyPair holderKeyPair = createRandomAccountEd25519();
+    final KeyPair holderKeyPair = createRandomAccountEd25519();
     FeeResult feeResult = xrplClient.fee();
 
     final AccountInfoResult issuerAccountInfo = scanForResult(
       () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress())
-    );
-    final AccountInfoResult holderAccountInfo = scanForResult(
-      () -> this.getValidatedAccountInfo(holderKeyPair.publicKey().deriveAddress())
     );
 
     // Enable AllowTrustLineClawback flag on issuer account
@@ -1569,12 +1567,16 @@ public class AmmIT extends AbstractIT {
       .orElseThrow(() -> new RuntimeException("issuance create metadata did not contain issuance ID"));
 
     // Authorize holder
+    AccountInfoResult freshHolderInfo = scanForResult(
+      () -> this.getValidatedAccountInfo(holderKeyPair.publicKey().deriveAddress())
+    );
+
     MpTokenAuthorize authorize = MpTokenAuthorize.builder()
       .account(holderKeyPair.publicKey().deriveAddress())
-      .sequence(holderAccountInfo.accountData().sequence())
+      .sequence(freshHolderInfo.accountData().sequence())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee())
       .signingPublicKey(holderKeyPair.publicKey())
-      .lastLedgerSequence(holderAccountInfo.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
+      .lastLedgerSequence(freshHolderInfo.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
       .mpTokenIssuanceId(mptIssuanceId)
       .build();
 
@@ -1772,9 +1774,6 @@ public class AmmIT extends AbstractIT {
     AccountInfoResult issuer1AccountInfo = scanForResult(
       () -> this.getValidatedAccountInfo(issuer1KeyPair.publicKey().deriveAddress())
     );
-    AccountInfoResult issuer2AccountInfo = scanForResult(
-      () -> this.getValidatedAccountInfo(issuer2KeyPair.publicKey().deriveAddress())
-    );
 
     // Create first MPT issuance
     MpTokenIssuanceCreate issuance1Create = MpTokenIssuanceCreate.builder()
@@ -1812,11 +1811,15 @@ public class AmmIT extends AbstractIT {
       .orElseThrow(() -> new RuntimeException("issuance create metadata did not contain issuance ID"));
 
     // Create second MPT issuance
+    AccountInfoResult freshIssuer2Info = scanForResult(
+      () -> this.getValidatedAccountInfo(issuer2KeyPair.publicKey().deriveAddress())
+    );
+
     MpTokenIssuanceCreate issuance2Create = MpTokenIssuanceCreate.builder()
       .account(issuer2KeyPair.publicKey().deriveAddress())
-      .sequence(issuer2AccountInfo.accountData().sequence())
+      .sequence(freshIssuer2Info.accountData().sequence())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee())
-      .lastLedgerSequence(issuer2AccountInfo.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
+      .lastLedgerSequence(freshIssuer2Info.ledgerIndexSafe().plus(UnsignedInteger.valueOf(50)).unsignedIntegerValue())
       .signingPublicKey(issuer2KeyPair.publicKey())
       .flags(MpTokenIssuanceCreateFlags.builder()
         .tfMptCanTrade(true)

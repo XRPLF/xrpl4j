@@ -26,6 +26,7 @@ import static org.xrpl.xrpl4j.crypto.TestConstants.ED_PUBLIC_KEY;
 import static org.xrpl.xrpl4j.crypto.TestConstants.getEcPrivateKey;
 import static org.xrpl.xrpl4j.crypto.TestConstants.getEdPrivateKey;
 
+import ch.qos.logback.classic.Level;
 import com.google.common.collect.Sets;
 import com.google.common.io.BaseEncoding;
 import com.google.common.primitives.UnsignedInteger;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.crypto.HashingUtils;
 import org.xrpl.xrpl4j.crypto.keys.KeyPair;
@@ -279,6 +281,19 @@ class BcSignatureServiceKnownAnswerTest {
 
   @Test
   void secp256k1VerifyNeverThrowsForArbitraryBytes() {
+    // BcSignatureService logs each rejection at debug, which would add a line per iteration to the build output.
+    final ch.qos.logback.classic.Logger serviceLogger =
+      (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(BcSignatureService.class);
+    final Level originalLevel = serviceLogger.getLevel();
+    serviceLogger.setLevel(Level.INFO);
+    try {
+      assertVerifyNeverThrowsForArbitraryBytes();
+    } finally {
+      serviceLogger.setLevel(originalLevel);
+    }
+  }
+
+  private void assertVerifyNeverThrowsForArbitraryBytes() {
     final byte[] valid = BaseEncoding.base16().decode(EC_SIGNATURE_HEX);
     final Random random = new Random(895);
 

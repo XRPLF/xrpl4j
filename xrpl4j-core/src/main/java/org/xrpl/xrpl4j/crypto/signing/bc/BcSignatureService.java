@@ -28,6 +28,8 @@ import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
 import org.bouncycastle.crypto.signers.ECDSASigner;
 import org.bouncycastle.crypto.signers.Ed25519Signer;
 import org.bouncycastle.crypto.signers.HMacDSAKCalculator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.binary.XrplBinaryCodec;
 import org.xrpl.xrpl4j.crypto.HashingUtils;
@@ -55,6 +57,8 @@ import java.util.Objects;
  * @see "https://www.bouncycastle.org/fips-java/BCFipsIn100.pdf"
  */
 public class BcSignatureService extends AbstractSignatureService<PrivateKey> implements SignatureService<PrivateKey> {
+
+  private static final Logger logger = LoggerFactory.getLogger(BcSignatureService.class);
 
   private final Ed25519Signer ed25519Signer;
   private final ECDSASigner ecdsaSigner;
@@ -173,7 +177,15 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
     try {
       sig = EcDsaSignature.fromDer(signature.value().toByteArray());
     } catch (IllegalArgumentException e) {
-      // Malformed or non-canonical signature bytes are an invalid signature, not an error.
+      // Malformed or non-canonical signature bytes are an invalid signature, not an error. The signature may come
+      // from an untrusted source, so log at debug, and log only the reason: no stack trace and no signature bytes.
+      // When the bytes are not DER at all, the cause is BouncyCastle's own exception, which says what was wrong.
+      // Its toString() is used because some of those exceptions (such as EOFException) carry no message.
+      if (e.getCause() != null) {
+        logger.debug("Rejecting secp256k1 signature: {} Cause: {}", e.getMessage(), e.getCause().toString());
+      } else {
+        logger.debug("Rejecting secp256k1 signature: {}", e.getMessage());
+      }
       return false;
     }
 

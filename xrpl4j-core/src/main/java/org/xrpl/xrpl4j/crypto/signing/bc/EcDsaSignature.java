@@ -142,8 +142,11 @@ public interface EcDsaSignature {
   default void isStrictlyCanonical() {
     int sigLen = der().length();
 
-    Preconditions.checkArgument(sigLen >= 8 && sigLen <= 72);
-    Preconditions.checkArgument((der().get(0).asInt() == 0x30) && (der().get(1).asInt() == (sigLen - 2)));
+    Preconditions.checkArgument(sigLen >= 8 && sigLen <= 72, "Signature is the wrong length.");
+    Preconditions.checkArgument(
+      (der().get(0).asInt() == 0x30) && (der().get(1).asInt() == (sigLen - 2)),
+      "Signature has the wrong type or length prefix."
+    );
 
     // Find R and check its length
     int rPos = 4;
@@ -188,7 +191,9 @@ public interface EcDsaSignature {
     BigInteger order = BcKeyUtils.PARAMS.getN();
 
     Preconditions.checkArgument(r.compareTo(order) <= -1 && s.compareTo(order) <= -1, "r or s greater than modulus");
-    Preconditions.checkArgument(order.subtract(s).compareTo(s) > -1);
+    Preconditions.checkArgument(
+      order.subtract(s).compareTo(s) > -1, "s is not in the lower half of the group order."
+    );
 
   }
 }

@@ -124,7 +124,24 @@ class EcDsaSignatureTest {
       "3026020101022100FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364140"
     );
 
-    assertThrows(IllegalArgumentException.class, () -> EcDsaSignature.fromDer(derBytes));
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.fromDer(derBytes)
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("s is not in the lower half of the group order.");
+  }
+
+  @Test
+  void ecDsaSignatureWithOversizedValuesThrows() {
+    // A 34-byte r and a 34-byte s encode to more than 72 bytes.
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.builder()
+        .r(BigInteger.ONE.shiftLeft(270))
+        .s(BigInteger.ONE.shiftLeft(270))
+        .build()
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("Signature is the wrong length.");
   }
 
   @Test

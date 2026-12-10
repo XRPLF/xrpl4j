@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
+import java.io.IOException;
 import java.math.BigInteger;
 
 /**
@@ -85,17 +86,28 @@ class EcDsaSignatureTest {
 
   @ParameterizedTest
   @CsvSource(value = {
-    "'',Signature is not a DER SEQUENCE.",
-    "0500,Signature is not a DER SEQUENCE.",
-    "0101FF,Signature is not a DER SEQUENCE.",
-    "3000,Signature must contain exactly r and s.",
-    "3003020101,Signature must contain exactly r and s.",
+    // Shorter than the 8 bytes of the smallest canonical signature.
+    "'',Signature is the wrong length.",
+    "0500,Signature is the wrong length.",
+    "3003020101,Signature is the wrong length.",
+    "30050201010201,Signature is the wrong length.",
+    // Top-level object is not a SEQUENCE.
+    "0406AABBCCDDEEFF,Signature is not a DER SEQUENCE.",
+    "0206010203040506,Signature is not a DER SEQUENCE.",
+    // SEQUENCE with zero, one, and three elements.
+    "3000000000000000,Signature must contain exactly r and s.",
+    "3006020401020304,Signature must contain exactly r and s.",
     "3009020101020101020101,Signature must contain exactly r and s.",
     "30060101FF0101FF,r or s have the wrong type.",
     "30060201010101FF,r or s have the wrong type.",
-    "3006020101,Signature is not valid DER.",
-    "30,Signature is not valid DER.",
+    // Declared length exceeds the available bytes.
+    "300A020101020101,Signature is not valid DER.",
+    // r is padded.
     "300702020001020101,Signature is not valid DER.",
+    // Indefinite-length BIT STRING with a malformed segment, alone and inside a SEQUENCE. BouncyCastle reports
+    // these with an IllegalStateException rather than an IOException.
+    "2380030101000000,Signature is not valid DER.",
+    "300823800301010000,Signature is not valid DER.",
     "3006020100020101,r cannot be 0.",
     "3006020101020100,s cannot be 0.",
     "30060201FF020101,r cannot be negative.",
@@ -115,6 +127,35 @@ class EcDsaSignatureTest {
       () -> EcDsaSignature.fromDer(derBytes)
     );
     assertThat(illegalArgumentException.getMessage()).isEqualTo(expectedMessage);
+  }
+
+  @Test
+  void fromDerThrowsForOversizedInput() {
+    // 73 bytes, one more than the largest canonical signature.
+    final byte[] derBytes = new byte[73];
+    derBytes[0] = 0x30;
+    derBytes[1] = 71;
+
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.fromDer(derBytes)
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("Signature is the wrong length.");
+  }
+
+  @Test
+  void fromDerKeepsParserFailureAsCause() {
+    IllegalArgumentException fromChecked = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.fromDer(BaseEncoding.base16().decode("300A020101020101"))
+    );
+    assertThat(fromChecked.getCause()).isInstanceOf(IOException.class);
+
+    IllegalArgumentException fromUnchecked = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.fromDer(BaseEncoding.base16().decode("300823800301010000"))
+    );
+    assertThat(fromUnchecked.getCause()).isInstanceOf(IllegalStateException.class);
   }
 
   @Test

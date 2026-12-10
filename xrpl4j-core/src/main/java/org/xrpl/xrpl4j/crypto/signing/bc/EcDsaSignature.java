@@ -66,26 +66,34 @@ public interface EcDsaSignature {
   static EcDsaSignature fromDer(byte[] bytes) {
     Objects.requireNonNull(bytes);
 
-    final BigInteger r;
-    final BigInteger s;
+    // A canonical signature is 8 to 72 bytes. Checking this first also bounds how much the parser below is given.
+    Preconditions.checkArgument(bytes.length >= 8 && bytes.length <= 72, "Signature is the wrong length.");
+
+    final ASN1Primitive primitive;
     try (ASN1InputStream decoder = new ASN1InputStream(bytes)) {
-      final ASN1Primitive primitive = decoder.readObject();
-      Preconditions.checkArgument(primitive instanceof ASN1Sequence, "Signature is not a DER SEQUENCE.");
-      final ASN1Sequence sequence = (ASN1Sequence) primitive;
-      Preconditions.checkArgument(sequence.size() == 2, "Signature must contain exactly r and s.");
-      final ASN1Encodable encodedR = sequence.getObjectAt(0);
-      final ASN1Encodable encodedS = sequence.getObjectAt(1);
-      Preconditions.checkArgument(
-        encodedR instanceof ASN1Integer && encodedS instanceof ASN1Integer, "r or s have the wrong type."
-      );
-      r = ((ASN1Integer) encodedR).getValue();
-      s = ((ASN1Integer) encodedS).getValue();
-    } catch (IOException e) {
+      primitive = decoder.readObject();
+    } catch (IOException | RuntimeException e) {
+      // ASN1InputStream is a general BER parser. Besides IOException, it throws unchecked exceptions for some
+      // malformed inputs (for example IllegalStateException for a bad segment in a constructed BIT STRING), and
+      // which ones is not part of its contract. Nothing but the parse is inside this try block, so every failure
+      // here means the same thing: the bytes are not DER.
       throw new IllegalArgumentException("Signature is not valid DER.", e);
     }
 
+    Preconditions.checkArgument(primitive instanceof ASN1Sequence, "Signature is not a DER SEQUENCE.");
+    final ASN1Sequence sequence = (ASN1Sequence) primitive;
+    Preconditions.checkArgument(sequence.size() == 2, "Signature must contain exactly r and s.");
+    final ASN1Encodable encodedR = sequence.getObjectAt(0);
+    final ASN1Encodable encodedS = sequence.getObjectAt(1);
+    Preconditions.checkArgument(
+      encodedR instanceof ASN1Integer && encodedS instanceof ASN1Integer, "r or s have the wrong type."
+    );
+
     // Throws IllegalArgumentException via isStrictlyCanonical() if r or s is out of range.
-    final EcDsaSignature signature = EcDsaSignature.builder().r(r).s(s).build();
+    final EcDsaSignature signature = EcDsaSignature.builder()
+      .r(((ASN1Integer) encodedR).getValue())
+      .s(((ASN1Integer) encodedS).getValue())
+      .build();
 
     // The parser above accepts encodings that are not canonical DER (and ignores anything after the SEQUENCE), and
     // isStrictlyCanonical() only sees the re-encoded r and s. Comparing the re-encoding with the input closes that

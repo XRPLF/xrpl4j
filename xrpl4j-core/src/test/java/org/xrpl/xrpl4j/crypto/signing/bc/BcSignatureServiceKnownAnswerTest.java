@@ -205,6 +205,9 @@ class BcSignatureServiceKnownAnswerTest {
     "308106020101020101", // long-form SEQUENCE length
     "30080281010102810101", // long-form INTEGER lengths
     "3080020101020101" + "0000", // indefinite-length SEQUENCE
+    "23800301010000", // top-level indefinite-length BIT STRING with a malformed segment
+    "2380030101000000", // the same, long enough to reach the parser
+    "300823800301010000", // SEQUENCE holding an indefinite-length BIT STRING with a malformed segment
     // r equal to the group order
     "3026022100FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141020101",
     // s equal to the group order
@@ -260,6 +263,19 @@ class BcSignatureServiceKnownAnswerTest {
   }
 
   @Test
+  void secp256k1VerifyReturnsFalseForDeeplyNestedSignature() {
+    // 100,000 nested indefinite-length SEQUENCEs: far longer than any canonical signature, and the kind of input
+    // that is expensive for a recursive parser.
+    final byte[] nested = new byte[200_000];
+    for (int i = 0; i < nested.length; i += 2) {
+      nested[i] = 0x30;
+      nested[i + 1] = (byte) 0x80;
+    }
+
+    assertThat(signatureService.ecDsaVerify(EC_PUBLIC_KEY, MESSAGE, signatureOf(nested))).isFalse();
+  }
+
+  @Test
   void secp256k1VerifyReturnsFalseForAlteredR() throws IOException {
     EcDsaSignature valid = EcDsaSignature.fromDer(BaseEncoding.base16().decode(EC_SIGNATURE_HEX));
 
@@ -297,15 +313,29 @@ class BcSignatureServiceKnownAnswerTest {
     final byte[] valid = BaseEncoding.base16().decode(EC_SIGNATURE_HEX);
     final Random random = new Random(895);
 
-    for (int i = 0; i < 20_000; i++) {
+    for (int i = 0; i < 30_000; i++) {
       final byte[] candidate;
-      if (i % 2 == 0) {
+      if (i % 3 == 0) {
         // Random bytes behind a SEQUENCE tag, so that the parser gets past the first byte.
         candidate = new byte[random.nextInt(80)];
         random.nextBytes(candidate);
         if (candidate.length > 0) {
           candidate[0] = 0x30;
         }
+      } else if (i % 3 == 1) {
+        // A SEQUENCE of acceptable length with a correct length byte, filled mostly with ASN.1 tag and length
+        // bytes (constructed and indefinite-length forms included), so that the parser descends into the content.
+        final byte[] structural = {0x02, 0x03, 0x04, 0x23, 0x24, 0x30, 0x31, (byte) 0x80, (byte) 0x81, 0x00, 0x01};
+        candidate = new byte[8 + random.nextInt(65)];
+        for (int j = 0; j < candidate.length; j++) {
+          if (random.nextInt(4) == 0) {
+            candidate[j] = (byte) random.nextInt(256);
+          } else {
+            candidate[j] = structural[random.nextInt(structural.length)];
+          }
+        }
+        candidate[0] = 0x30;
+        candidate[1] = (byte) (candidate.length - 2);
       } else {
         // The valid signature with one to three bytes replaced.
         candidate = valid.clone();

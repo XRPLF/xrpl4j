@@ -98,11 +98,39 @@ public class BinaryParser {
     this.hex = hex;
   }
 
+  /**
+   * Return the next byte without moving the cursor.
+   *
+   * @return The {@link UnsignedByte} at the cursor.
+   *
+   * @throws IllegalArgumentException if no bytes remain.
+   */
   public UnsignedByte peek() {
+    int remainingBytes = remainingBytes();
+    if (remainingBytes < 1) {
+      throw new IllegalArgumentException("tried to peek 1 byte(s) but only " + remainingBytes + " remain");
+    }
     return UnsignedByte.of(hex.substring(cursor, cursor + BYTE_HEX_LENGTH));
   }
 
+  /**
+   * Move the cursor forward without reading.
+   *
+   * @param bytesToSkip An int representing the number of bytes to skip.
+   *
+   * @throws IllegalArgumentException if {@code bytesToSkip} is negative or larger than the number of bytes that
+   *                                  remain. The cursor does not move in that case.
+   */
   public void skip(int bytesToSkip) {
+    if (bytesToSkip < 0) {
+      throw new IllegalArgumentException("bytesToSkip must not be negative, but was " + bytesToSkip);
+    }
+    int remainingBytes = remainingBytes();
+    if (bytesToSkip > remainingBytes) {
+      throw new IllegalArgumentException(
+        "tried to skip " + bytesToSkip + " byte(s) but only " + remainingBytes + " remain"
+      );
+    }
     cursor += bytesToSkip * BYTE_HEX_LENGTH;
   }
 
@@ -117,7 +145,7 @@ public class BinaryParser {
    *                                  cursor does not move in that case.
    */
   public UnsignedByteArray read(int bytesToRead) {
-    int remainingBytes = Math.max(0, (hex.length() - cursor) / BYTE_HEX_LENGTH);
+    int remainingBytes = remainingBytes();
     if (bytesToRead > remainingBytes) {
       throw new IllegalArgumentException(
         "tried to read " + bytesToRead + " byte(s) but only " + remainingBytes + " remain"
@@ -290,6 +318,14 @@ public class BinaryParser {
           .field(field)
           .value(this.readFieldValue(field))
           .build());
+  }
+
+  /**
+   * The number of whole bytes between the cursor and the end of the buffer. Never negative, because {@link #skip(int)}
+   * and {@link #read(int)} never move the cursor past the end.
+   */
+  private int remainingBytes() {
+    return (hex.length() - cursor) / BYTE_HEX_LENGTH;
   }
 
   private UnsignedLong readUInt(int bytes) {

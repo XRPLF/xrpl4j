@@ -76,6 +76,7 @@ public interface Transaction {
       .put(ImmutableNfTokenAcceptOffer.class, TransactionType.NFTOKEN_ACCEPT_OFFER)
       .put(ImmutableNfTokenCancelOffer.class, TransactionType.NFTOKEN_CANCEL_OFFER)
       .put(ImmutableNfTokenCreateOffer.class, TransactionType.NFTOKEN_CREATE_OFFER)
+      .put(ImmutableNfTokenModify.class, TransactionType.NFTOKEN_MODIFY)
       .put(ImmutableOfferCancel.class, TransactionType.OFFER_CANCEL)
       .put(ImmutableOfferCreate.class, TransactionType.OFFER_CREATE)
       .put(ImmutablePayment.class, TransactionType.PAYMENT)
@@ -229,6 +230,7 @@ public interface Transaction {
    * @return A {@link List} of {@link MemoWrapper}s.
    */
   @JsonProperty("Memos")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<MemoWrapper> memos();
 
   /**
@@ -237,6 +239,7 @@ public interface Transaction {
    * @return A {@link List} of {@link SignerWrapper}s.
    */
   @JsonProperty("Signers")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<SignerWrapper> signers();
 
   /**

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import org.xrpl.xrpl4j.model.transactions.metadata.ImmutableMetaNfTokenOfferObje
 import org.xrpl.xrpl4j.model.transactions.metadata.MetaAccountRootObject;
 import org.xrpl.xrpl4j.model.transactions.metadata.MetaAmmObject;
 import org.xrpl.xrpl4j.model.transactions.metadata.MetaCheckObject;
+import org.xrpl.xrpl4j.model.transactions.metadata.MetaDelegateObject;
 import org.xrpl.xrpl4j.model.transactions.metadata.MetaDepositPreAuthObject;
 import org.xrpl.xrpl4j.model.transactions.metadata.MetaEscrowObject;
 import org.xrpl.xrpl4j.model.transactions.metadata.MetaLedgerEntryType;
@@ -48,6 +50,7 @@ import java.nio.file.Paths;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -514,6 +517,46 @@ class TransactionMetadataTest {
   }
 
   @Test
+  void deserializesStringDeliveredAmountAlongsideUnavailableSentinel() throws JsonProcessingException {
+    TransactionMetadata drops = objectMapper.readValue(metadataJson("\"1000000\""), TransactionMetadata.class);
+    assertThat(drops.deliveredAmount().get()).isEqualTo(XrpCurrencyAmount.ofDrops(1000000));
+
+    TransactionMetadata unavailable =
+      objectMapper.readValue(metadataJson("\"unavailable\""), TransactionMetadata.class);
+    assertThat(unavailable.deliveredAmount().isPresent()).isFalse();
+  }
+
+  @Test
+  void deserializesIssuedCurrencyDeliveredAmount() throws JsonProcessingException {
+    String amount =
+      "{\"currency\":\"USD\",\"issuer\":\"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\",\"value\":\"1.5\"}";
+    TransactionMetadata metadata = objectMapper.readValue(metadataJson(amount), TransactionMetadata.class);
+    assertThat(metadata.deliveredAmount().get()).isEqualTo(
+      IssuedCurrencyAmount.builder()
+        .currency("USD")
+        .issuer(Address.of("rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW"))
+        .value("1.5")
+        .build()
+    );
+  }
+
+  @Test
+  void rejectsMalformedDeliveredAmount() {
+    assertThatThrownBy(() -> objectMapper.readValue(metadataJson("\"1e6\""), TransactionMetadata.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("XRP drops amount must be a plain integer string");
+  }
+
+  private static String metadataJson(String deliveredAmountLiteral) {
+    return "{" +
+      "\"AffectedNodes\":[]," +
+      "\"TransactionIndex\":0," +
+      "\"TransactionResult\":\"tesSUCCESS\"," +
+      "\"delivered_amount\":" + deliveredAmountLiteral +
+      "}";
+  }
+
+  @Test
   void testMetadataWithNfTokenOfferDeletedNode() throws JsonProcessingException {
     String json = "{\n" +
       "  \"AffectedNodes\": [\n" +
@@ -602,7 +645,7 @@ class TransactionMetadataTest {
               .value("0.4")
               .build()
           )
-          .flags(NfTokenOfferFlags.BUY_TOKEN)
+          .flags(NfTokenOfferFlags.SELL_NFTOKEN)
           .nfTokenId(NfTokenId.of("00080BB86F12FFF50C3C44827709AA868A910613902F810FA11F9798000000FD"))
           .owner(Address.of("rB3JmRd5m292YjCsCr65tc8dwZz2WN7HQu"))
           .ownerNode("2")
@@ -687,6 +730,55 @@ class TransactionMetadataTest {
     AffectedNode deletedNode = transactionMetadata.affectedNodes().get(2);
     assertThat(deletedNode).isInstanceOf(DeletedNode.class);
     assertThat(deletedNode.ledgerEntryType()).isEqualTo(MetaLedgerEntryType.DELEGATE);
+  }
+
+  @Test
+  void deserializeMetadataWithDelegateObjectContainingUnknownPermissionValue() throws JsonProcessingException {
+    // Regression: a DelegateSet whose Delegate ledger object carries a PermissionValue that xrpl4j does not (yet)
+    // recognize must still deserialize, otherwise the entire transaction becomes unparseable.
+    String json = "{\n" +
+      "  \"AffectedNodes\": [\n" +
+      "    {\n" +
+      "      \"DeletedNode\": {\n" +
+      "        \"LedgerEntryType\": \"Delegate\",\n" +
+      "        \"LedgerIndex\": \"1E7E658C2D3DF91EFAE5A12573284AD6F526B8F64DD12F013C6F889EF45BEA97\",\n" +
+      "        \"FinalFields\": {\n" +
+      "          \"Account\": \"rN7n7otQDd6FczFgLdlqtyMVrn3HMfXoXo\",\n" +
+      "          \"Authorize\": \"rJ73aumLPTQQmy5wnGhvrogqf5DDhjuzc9\",\n" +
+      "          \"Permissions\": [\n" +
+      "            {\"Permission\": {\"PermissionValue\": \"Payment\"}},\n" +
+      "            {\"Permission\": {\"PermissionValue\": \"TrustlineAuthorize\"}},\n" +
+      "            {\"Permission\": {\"PermissionValue\": \"SomeFutureTransactionType\"}}\n" +
+      "          ]\n" +
+      "        }\n" +
+      "      }\n" +
+      "    }\n" +
+      "  ],\n" +
+      "  \"TransactionIndex\": 1,\n" +
+      "  \"TransactionResult\": \"tesSUCCESS\"\n" +
+      "}";
+
+    TransactionMetadata transactionMetadata = objectMapper.readValue(json, TransactionMetadata.class);
+
+    AffectedNode deletedNode = transactionMetadata.affectedNodes().get(0);
+    assertThat(deletedNode).isInstanceOf(DeletedNode.class);
+    assertThat(deletedNode.ledgerEntryType()).isEqualTo(MetaLedgerEntryType.DELEGATE);
+
+    @SuppressWarnings("unchecked")
+    MetaDelegateObject delegateObject = ((DeletedNode<MetaDelegateObject>) deletedNode).finalFields();
+    List<Permission> permissions = delegateObject.permissions().get().stream()
+      .map(wrapper -> wrapper.permission().permissionValue())
+      .collect(Collectors.toList());
+    assertThat(permissions.size()).isEqualTo(3);
+    assertThat(permissions.get(0)).isEqualTo(TransactionTypePermission.of(TransactionType.PAYMENT));
+    assertThat(permissions.get(1)).isEqualTo(GranularPermissionValue.of(GranularPermission.TRUSTLINE_AUTHORIZE));
+    assertThat(permissions.get(2)).isEqualTo(UnknownPermission.of("SomeFutureTransactionType"));
+
+    // And the unknown value survives re-serialization unchanged.
+    JsonNode reserialized = objectMapper.readTree(objectMapper.writeValueAsString(transactionMetadata));
+    assertThat(
+      reserialized.at("/AffectedNodes/0/DeletedNode/FinalFields/Permissions/2/Permission/PermissionValue").asText()
+    ).isEqualTo("SomeFutureTransactionType");
   }
 
   @Test

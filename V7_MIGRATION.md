@@ -25,6 +25,25 @@ Version 7.0.0 introduces several breaking changes:
    `Optional<String>`.
 6. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
    since rippled omits this field when it cannot compute a valid age.
+7. **`ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally** — the xrpld-specific `ZonedDateTime`
+   handling is now bound only to the xrpld date fields that need it.
+8. **`Batch.batchSigners()` validation now matches XLS-56 exactly.**
+9. **`NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed.**
+10. **`ObjectMapperFactory` no longer configures mapper-wide features** — behaviors now live on `Xrpl4jModule` and
+    on the xrpl4j types themselves.
+11. **`BinaryParser` and `BinarySerializer` throw `IllegalArgumentException`** instead of `Error` on a reserved VL first
+    byte and on encode overflow.
+12. **`BinaryParser` variable-length constants renamed.**
+13. **`BinaryParser` rejects VL lengths above 918,744.**
+14. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
+    `MismatchedInputException` instead of being coerced.
+15. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
+    `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
+16. **`Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler** — two-argument calls no
+    longer compile.
+17. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
+    `IllegalArgumentException` instead of failing with `StringIndexOutOfBoundsException` or moving the cursor out of
+    range.
 
 ## Breaking Changes
 
@@ -414,7 +433,39 @@ Batch.builder()
   ...
 ```
 
-### 9. `ObjectMapperFactory` no longer configures mapper-wide features
+### 9. `NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed
+
+`NfTokenOfferFlags.BUY_TOKEN` and `lsfBuyToken()` have been removed, with no aliases left in their place. Bit
+`0x00000001` (`lsfSellNFToken` on the ledger) was previously — incorrectly — modeled as "buy"; it is now modeled
+correctly as `SELL_NFTOKEN` / `lsfSellNfToken()`, matching the actual ledger semantics (the bit means the offer is a
+**sell** offer, not a buy offer).
+
+**Migration:**
+
+```java
+// Before (v6.x.x): checked whether an offer was a buy offer
+boolean isBuyOffer = offer.flags().lsfBuyToken();
+
+// After (v7.0.0): the bit means "sell", so a buy-offer check is now the negation
+boolean isBuyOffer = !offer.flags().lsfSellNfToken();
+```
+
+`NfTokenOfferFlags.AUTHORIZED` (`0x00000002`) and `lsfAuthorized()` have also been removed. `rippled` defines exactly
+one flag on the `NFTokenOffer` ledger entry — `lsfSellNFToken` — in
+[`include/xrpl/protocol/LedgerFormats.h`](https://github.com/XRPLF/rippled/blob/2039a45119eb0a31e4f14380a4d2886b74da4650/include/xrpl/protocol/LedgerFormats.h#L206-L207).
+There is no `lsfAuthorized` flag on that object, so `lsfAuthorized()` returned `false` for every offer the ledger
+actually produces.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): always false for real ledger data
+boolean approvedByIssuer = offer.flags().lsfAuthorized();
+
+// After (v7.0.0): no equivalent — the NFTokenOffer ledger entry carries no such flag.
+```
+
+### 10. `ObjectMapperFactory` no longer configures mapper-wide features
 
 Previously, the mapper returned by `ObjectMapperFactory.create()` set several features for every type it handled:
 
@@ -453,6 +504,254 @@ public class MyDto { ... }
 If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries all of the above
 behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
 `CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
+
+### 11. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
+
+`BinaryParser.readVariableLengthLength` previously threw `new Error("Invalid variable length indicator")` for a
+reserved first byte (`0xFF`). Because it was an `Error` rather than an exception, it escaped the `catch (Exception e)`
+blocks in `BinaryParser.readFieldValue` and `readType`, propagated uncaught through `XrplBinaryCodec.decode`, and
+callers that catch `RuntimeException` never saw it. `BinarySerializer.encodeVariableLength` had the same pattern
+(`new Error("Overflow error")`) for payloads longer than 918,744 bytes. Both sites now throw
+`IllegalArgumentException` with the same messages.
+
+A direct caller of either method sees the `IllegalArgumentException` on the stack. Through `XrplBinaryCodec.decode`,
+each enclosing `readFieldValue` and `readType` call on the field's path wraps the `IllegalArgumentException` in a
+`RuntimeException` carrying the field or serialized-type name, so the cause chain carries one or more such wraps. Follow
+`getCause()` until the `IllegalArgumentException` to inspect it. On the encode path, `XrplBinaryCodec.encode`
+surfaces the overflow `IllegalArgumentException` directly.
+
+**Migration (direct caller):**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.readVariableLengthLength();
+} catch (Error e) {
+  // handle reserved VL first byte
+}
+
+// After (v7.0.0):
+try {
+  parser.readVariableLengthLength();
+} catch (IllegalArgumentException e) {
+  // handle reserved VL first byte
+}
+```
+
+### 12. `BinaryParser` variable-length constants renamed
+
+`BinaryParser` declared three public constants for the variable-length (VL) prefix boundaries, and two of their names
+did not match their values. They have been removed. `BinaryParser`, `BinarySerializer` and the tests now share one set
+of accurately named constants.
+
+| Removed                  | Value | Use instead               |
+|--------------------------|-------|---------------------------|
+| `MAX_SINGLE_BYTE_LENGTH` | 192   | `MAX_ONE_BYTE_LENGTH`     |
+| `MAX_DOUBLE_BYTE_LENGTH` | 12481 | `MIN_THREE_BYTE_LENGTH`   |
+| `MAX_SECOND_BYTE_VALUE`  | 240   | `MAX_TWO_BYTE_FIRST_BYTE` |
+
+Despite its name, `MAX_DOUBLE_BYTE_LENGTH` was the smallest length that needs a 3-byte prefix. The largest length that
+fits in a 2-byte prefix is the new `MAX_TWO_BYTE_LENGTH` (12480).
+
+`MIN_TWO_BYTE_LENGTH` (193) and `MAX_THREE_BYTE_LENGTH` (918744) are also new.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+int threshold = BinaryParser.MAX_DOUBLE_BYTE_LENGTH;
+
+// After (v7.0.0): same value, accurate name
+int threshold = BinaryParser.MIN_THREE_BYTE_LENGTH;
+```
+
+### 13. `BinaryParser` rejects VL lengths above 918,744
+
+A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format caps VL fields at 918,744, and
+`BinarySerializer` already refused to encode anything longer. `BinaryParser.readVariableLengthLength()` now throws
+`IllegalArgumentException` for a 3-byte prefix above 918,744 instead of returning the length, so decoding a blob that
+contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
+
+A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
+more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
+these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
+
+### 14. XRP drops amounts now reject non-standard formats
+
+Deserializers for drops-denominated fields (`XrpCurrencyAmount`, scalar `CurrencyAmount` fields such as
+`Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`) previously relied on Jackson's lenient
+numeric coercion (`getValueAsLong()`, `TextNode.asLong()`), which silently accepted non-standard strings and
+coerced them into a drops value that may not match what a caller had already validated against the raw input.
+Strings such as `"1e6"`, `"1.0"`, `"+5"`, and `"0001000000"`, and float JSON tokens such as `1000000.0`, now throw
+`MismatchedInputException` instead of being parsed. This includes strings that were previously read as zero drops,
+such as `"abc"` and `""`. Boolean tokens on scalar `CurrencyAmount` fields (e.g. `"Amount": true`) are rejected too.
+Bare JSON integers (e.g. `"Amount": 10`) are still accepted and read the same as the equivalent string.
+
+The legacy pre-XRPFees `SetFee.BaseFee` field is a hex string. It now must be a string token of 1-16 ASCII hex digits
+whose value does not exceed the maximum number of drops; anything else (non-string tokens, non-ASCII digits,
+over-long or over-max values) throws `MismatchedInputException`.
+
+The `"unavailable"` literal is now accepted only for `delivered_amount`; on any other drops field it throws.
+
+This also changes `TransactionMetadata.deliveredAmount()` for the `"unavailable"` sentinel that xrpld reports for
+pre-2014 payments whose delivered amount cannot be determined: it now deserializes to `Optional.empty()` instead
+of `Optional.of(XrpCurrencyAmount.ofDrops(0))`. Because of this, an empty `deliveredAmount()` no longer implies that
+the transaction is not a payment: it can also mean the amount is unavailable.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-standard strings were silently coerced
+Payment payment = objectMapper.readValue(json, Payment.class); // "Amount": "1e6" -> 1,000,000 drops
+
+// After (v7.0.0): non-standard strings are rejected
+assertThatThrownBy(() -> objectMapper.readValue(json, Payment.class))
+  .isInstanceOf(MismatchedInputException.class);
+
+// Before (v6.x.x): "unavailable" delivered_amount read as zero drops
+CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmount.ofDrops(0)
+
+// After (v7.0.0): "unavailable" delivered_amount is empty
+assertThat(metadata.deliveredAmount()).isEmpty();
+```
+
+### 15. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
+
+`BinaryParser.read(int bytesToRead)` previously threw `IndexOutOfBoundsException` from
+`cursor >= hex.length()` when the cursor had already run past the end of the buffer, and otherwise fell through
+into `peek()` and surfaced a `StringIndexOutOfBoundsException` from `String.substring()` when the requested
+length overran the remaining input. Both paths are now a single up-front check that throws
+`IllegalArgumentException` and names the shortfall:
+
+```
+tried to read <bytesToRead> byte(s) but only <remainingBytes> remain
+```
+
+This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 10 and 12.
+
+A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
+buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
+
+A read that fails the check also leaves the cursor where it was. Previously, a read that overran the
+remaining input moved the cursor past every byte that was left before it threw, so after
+`new BinaryParser("00").read(2)` throws, `hasMore()` now returns `true` where it used to return `false`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.read(n);
+} catch (IndexOutOfBoundsException e) {
+  // handle truncated input
+}
+
+// After (v7.0.0):
+try {
+  parser.read(n);
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
+```
+
+Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
+should also switch to `IllegalArgumentException`.
+
+### 16. `Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler
+
+`Permission` (introduced in `6.1.0-rc.2`, `@Beta`) gains a third concrete subtype, `UnknownPermission`, which holds a
+`PermissionValue` string that xrpl4j does not recognize as either a `TransactionType` or a `GranularPermission`.
+`PermissionDeserializer` now falls back to `UnknownPermission` instead of throwing an `IllegalArgumentException`, so a
+`DelegateSet` transaction or `Delegate` ledger object that references a transaction type newer than the xrpl4j model
+no longer makes the enclosing transaction or metadata unparseable. `PermissionSerializer` writes the raw value back
+unchanged.
+
+To make that third case exhaustive, `Permission.handle()` and `Permission.map()` now require a third `Consumer` or
+`Function` for `UnknownPermission`. Two-argument calls no longer compile.
+
+**Migration:**
+
+```java
+// Before (v6.1.0-rc.2)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value()
+);
+
+// After (v7.0.0)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ },
+  unknownPermission -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value(),
+  unknownPermission -> unknownPermission.value()
+);
+```
+
+If you previously caught the deserialization exception to detect an unrecognized permission, dispatch on
+`UnknownPermission` instead. Note that `DelegateSet` still rejects an `UnknownPermission` whose value parses as an
+integer, so an unknown permission cannot be used to encode a numeric permission code that bypasses the name-based
+validation.
+
+### 17. `BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer
+
+`BinaryParser.peek()` previously had no bounds check. With the cursor at the end of the buffer it threw a
+`StringIndexOutOfBoundsException` from `String.substring()`. It now throws `IllegalArgumentException`:
+
+```
+tried to peek 1 byte(s) but only 0 remain
+```
+
+Two types peek while decoding, so this is the exception that truncated input now produces at those points:
+
+- `AmountType.fromParser` peeks the first byte of an amount. An `Amount`-typed field header with no value after it
+  ends up here.
+- `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
+
+Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
+described in section 10; follow `getCause()` to reach it.
+
+`BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
+past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
+cases and leaves the cursor where it was:
+
+```
+tried to skip <bytesToSkip> byte(s) but only <remainingBytes> remain
+bytesToSkip must not be negative, but was <bytesToSkip>
+```
+
+Skipping exactly to the end of the buffer is still allowed, and so is `skip(0)`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.peek();
+} catch (StringIndexOutOfBoundsException e) {
+  // handle truncated input
+}
+
+// After (v7.0.0):
+try {
+  parser.peek();
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
+```
+
+Code that used `skip` with a negative argument to rewind the parser has no replacement; build a new `BinaryParser`
+over the same hex instead. Code that skipped past the end and relied on a later `read` to fail should expect the
+`IllegalArgumentException` from `skip` itself.
 
 ## Backward Compatibility
 

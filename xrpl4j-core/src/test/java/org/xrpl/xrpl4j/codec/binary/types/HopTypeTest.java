@@ -257,11 +257,12 @@ class HopTypeTest {
     String hex = "01" + "B5F762798A53D543A014CA"; // Only 10 bytes instead of 20
     BinaryParser parser = new BinaryParser(hex);
 
-    // This will throw StringIndexOutOfBoundsException because BinaryParser.read() will fail
+    // This will throw IllegalArgumentException because BinaryParser.read() will fail
     // when there's not enough data. This demonstrates that the codec WILL fail on truly
     // corrupted data, but it's a low-level parsing error, not a validation error.
     assertThatThrownBy(() -> new HopType().fromParser(parser))
-      .isInstanceOf(StringIndexOutOfBoundsException.class);
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("tried to read 20 byte(s) but only 11 remain");
   }
 
   @Test

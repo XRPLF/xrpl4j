@@ -10,36 +10,38 @@ Version 7.0.0 introduces several breaking changes:
 1. **Issue Model Refactor** — `Issue` has been refactored from a concrete immutable into a polymorphic interface with
    three subtypes (`XrpIssue`, `IouIssue`, `MptIssue`) to support the
    [Single Asset Vault](https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0065-single-asset-vault) amendment.
-2. **Transaction Signing API Refactor** — `SignatureUtils.addSignatureToTransaction()` and
+2. **`PathCurrency` MPToken support** — `PathCurrency.currency()` is now `Optional<String>` and a new
+   `mptIssuanceId()` accessor was added, so a path currency can identify an MPToken.
+3. **Transaction Signing API Refactor** — `SignatureUtils.addSignatureToTransaction()` and
    `SignatureUtils.addMultiSignaturesToTransaction()` have been removed. Transaction signing now uses Immutables-generated
    `withTransactionSignature()` and `withSigners()` methods on `Transaction`, and validation has moved to `@Check`
    methods on `SingleSignedTransaction` and `MultiSignedTransaction`.
-3. **Transaction Fee Model Refactor** — `Transaction.fee()` is no longer a required field; it now defaults to zero
+4. **Transaction Fee Model Refactor** — `Transaction.fee()` is no longer a required field; it now defaults to zero
    drops. A new fee-computation API (`FeeParams`, `FeeTerm`, `FeeBreakdown`, and an expanded `FeeUtils`) replaces the
    old per-transaction-type `computeFee()` helpers for computing an accurate fee. To guard against the new default, all
    `TransactionSigner` methods that sign an outer transaction (`sign()`, `multiSign()`, `sponsorSign()`,
    `counterpartySign()`) now reject a transaction whose `fee()` is still zero.
-4. **`MetaMpTokenIssuanceObject.mpTokenMetadata()` type change** — now returns `Optional<MpTokenMetadata>` instead of
+5. **`MetaMpTokenIssuanceObject.mpTokenMetadata()` type change** — now returns `Optional<MpTokenMetadata>` instead of
    `Optional<String>`.
-5. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
+6. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
    since rippled omits this field when it cannot compute a valid age.
-6. **`ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally** — the xrpld-specific `ZonedDateTime`
+7. **`ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally** — the xrpld-specific `ZonedDateTime`
    handling is now bound only to the xrpld date fields that need it.
-7. **`Batch.batchSigners()` validation now matches XLS-56 exactly.**
-8. **`NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed.**
-9. **`ObjectMapperFactory` no longer configures mapper-wide features** — behaviors now live on `Xrpl4jModule` and
-   on the xrpl4j types themselves.
-10. **`BinaryParser` and `BinarySerializer` throw `IllegalArgumentException`** instead of `Error` on a reserved VL first
+8. **`Batch.batchSigners()` validation now matches XLS-56 exactly.**
+9. **`NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed.**
+10. **`ObjectMapperFactory` no longer configures mapper-wide features** — behaviors now live on `Xrpl4jModule` and
+    on the xrpl4j types themselves.
+11. **`BinaryParser` and `BinarySerializer` throw `IllegalArgumentException`** instead of `Error` on a reserved VL first
     byte and on encode overflow.
-11. **`BinaryParser` variable-length constants renamed.**
-12. **`BinaryParser` rejects VL lengths above 918,744.**
-13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
+12. **`BinaryParser` variable-length constants renamed.**
+13. **`BinaryParser` rejects VL lengths above 918,744.**
+14. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
     `MismatchedInputException` instead of being coerced.
-14. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
+15. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
     `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
-15. **`Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler** — two-argument calls no
+16. **`Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler** — two-argument calls no
     longer compile.
-16. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
+17. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
     `IllegalArgumentException` instead of failing with `StringIndexOutOfBoundsException` or moving the cursor out of
     range.
 17. **`PrivateKey` rejects out-of-range secp256k1 keys** — constructing a secp256k1 `PrivateKey` from zero or from a
@@ -69,7 +71,7 @@ three subtypes.
 Issue xrp = Issue.builder().currency("XRP").build();
 
 // After (v7.0.0): XRP Issue
-Issue xrp = Issue.XRP; // or XrpIssue.XRP
+Issue xrp = Issue.XRP; // or XrpIssue.of()
 
 // Before (v6.x.x): IOU Issue
 Issue usd = Issue.builder()
@@ -158,7 +160,34 @@ subtype based on the JSON structure:
 - `{"currency": "USD", "issuer": "rG1QQv2nh2gr7RCZ1P8YYcBUKCCN633jCn"}` → `IouIssue`
 - `{"mpt_issuance_id": "00000001A407AF5856CFF3379945D823561023E8E5CED9C9"}` → `MptIssue`
 
-### 2. Transaction Signing API
+### 2. `PathCurrency.currency()` type change
+
+`PathCurrency` now also models MPTokens, so `currency()` changed from `String` to `Optional<String>` and a new
+`mptIssuanceId()` accessor was added. A `PathCurrency` carries exactly one of `currency()` or `mptIssuanceId()`.
+
+The `of(String)` factory is unchanged, including the "any issuer" form used by `source_currencies`, where a bare
+currency code means "this currency, from any issuer". A new `of(String, Address)` factory was added for a currency
+from one specific issuer, alongside `of(Issue)`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+String currency = pathCurrency.currency();
+
+// After (v7.0.0)
+String currency = pathCurrency.currency().orElse(null);
+// ...or handle the MPToken case explicitly:
+pathCurrency.currency().ifPresent(c -> { /* currency code */ });
+pathCurrency.mptIssuanceId().ifPresent(id -> { /* MPToken issuance id */ });
+```
+
+```java
+// New in v7.0.0: a PathCurrency for an MPToken
+PathCurrency mpt = PathCurrency.of(MptIssue.of(MpTokenIssuanceId.of("00000001A407AF5856CFF3379945D823561023E8E5CED9C9")));
+```
+
+### 3. Transaction Signing API
 
 The transaction signing internals have been refactored to eliminate per-transaction-type switch statements in
 `SignatureUtils`. This change leverages Immutables-generated builder methods on the `Transaction` interface.
@@ -210,7 +239,7 @@ for every transaction subclass:
 - `Transaction withSigners(Iterable<? extends SignerWrapper> signers)` — returns a copy of the transaction with the
   specified signers applied.
 
-### 3. Transaction Fee Model
+### 4. Transaction Fee Model
 
 `Transaction.fee()` and the fee-computation helpers have been reworked to support the new fee rules introduced by
 Batch, LoanSet/LoanPay, sponsored transactions, and confidential MPT transactions, none of which the old
@@ -286,7 +315,7 @@ XrpCurrencyAmount fee = fees.feeLow();
 Inspect `feeBreakdown().get().summary()` while developing to see which parts of a computed fee were assumed defaults
 versus derived facts.
 
-### 4. `MetaMpTokenIssuanceObject.mpTokenMetadata()` type change
+### 5. `MetaMpTokenIssuanceObject.mpTokenMetadata()` type change
 
 The return type of `MetaMpTokenIssuanceObject.mpTokenMetadata()` changed from `Optional<String>` to
 `Optional<MpTokenMetadata>`. This aligns the meta object with `MpTokenIssuanceObject`.
@@ -303,7 +332,7 @@ Optional<MpTokenMetadata> metadata = metaMpTokenIssuanceObject.mpTokenMetadata()
 Optional<String> hexString = metadata.map(MpTokenMetadata::value);
 ```
 
-### 5. `ValidatedLedger.age()` type change
+### 6. `ValidatedLedger.age()` type change
 
 The return type of `ServerInfo.ValidatedLedger#age()` changed from `UnsignedInteger` to `Optional<UnsignedInteger>`.
 rippled omits the `age` field from `closed_ledger` and `validated_ledger` in `server_info` responses when it cannot
@@ -336,7 +365,7 @@ validatedLedger.age().ifPresent(ageValue -> {
 UnsignedInteger ageValue = validatedLedger.age().orElse(UnsignedInteger.ZERO);
 ```
 
-### 6. `ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally
+### 7. `ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally
 
 Through `6.1.0-rc.x` and `7.0.0-rc.x`, the mapper returned by `ObjectMapperFactory.create()` registered an
 xrpld-specific `ZonedDateTime` serializer and deserializer for the whole mapper, and it has always disabled
@@ -373,7 +402,7 @@ xrpl4j model does:
 ZonedDateTime closeTime();
 ```
 
-### 7. `Batch.batchSigners()` validation now matches XLS-56 exactly
+### 8. `Batch.batchSigners()` validation now matches XLS-56 exactly
 
 Two construction-time rules in `Batch` changed to match XLS-56 §2.3 and xrpld:
 
@@ -408,7 +437,7 @@ Batch.builder()
   ...
 ```
 
-### 8. `NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed
+### 9. `NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed
 
 `NfTokenOfferFlags.BUY_TOKEN` and `lsfBuyToken()` have been removed, with no aliases left in their place. Bit
 `0x00000001` (`lsfSellNFToken` on the ledger) was previously — incorrectly — modeled as "buy"; it is now modeled
@@ -440,7 +469,7 @@ boolean approvedByIssuer = offer.flags().lsfAuthorized();
 // After (v7.0.0): no equivalent — the NFTokenOffer ledger entry carries no such flag.
 ```
 
-### 9. `ObjectMapperFactory` no longer configures mapper-wide features
+### 10. `ObjectMapperFactory` no longer configures mapper-wide features
 
 Previously, the mapper returned by `ObjectMapperFactory.create()` set several features for every type it handled:
 
@@ -480,7 +509,7 @@ If you build your own mapper and register `Xrpl4jModule` on it, note that the mo
 behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
 `CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
 
-### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
+### 11. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
 
 `BinaryParser.readVariableLengthLength` previously threw `new Error("Invalid variable length indicator")` for a
 reserved first byte (`0xFF`). Because it was an `Error` rather than an exception, it escaped the `catch (Exception e)`
@@ -513,7 +542,7 @@ try {
 }
 ```
 
-### 11. `BinaryParser` variable-length constants renamed
+### 12. `BinaryParser` variable-length constants renamed
 
 `BinaryParser` declared three public constants for the variable-length (VL) prefix boundaries, and two of their names
 did not match their values. They have been removed. `BinaryParser`, `BinarySerializer` and the tests now share one set
@@ -540,7 +569,7 @@ int threshold = BinaryParser.MAX_DOUBLE_BYTE_LENGTH;
 int threshold = BinaryParser.MIN_THREE_BYTE_LENGTH;
 ```
 
-### 12. `BinaryParser` rejects VL lengths above 918,744
+### 13. `BinaryParser` rejects VL lengths above 918,744
 
 A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format caps VL fields at 918,744, and
 `BinarySerializer` already refused to encode anything longer. `BinaryParser.readVariableLengthLength()` now throws
@@ -548,10 +577,10 @@ A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format c
 contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
 
 A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
-more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
+more `RuntimeException`s, as described in section 11; follow `getCause()` to reach it. Because the parser now rejects
 these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
 
-### 13. XRP drops amounts now reject non-standard formats
+### 14. XRP drops amounts now reject non-standard formats
 
 Deserializers for drops-denominated fields (`XrpCurrencyAmount`, scalar `CurrencyAmount` fields such as
 `Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`) previously relied on Jackson's lenient
@@ -590,7 +619,7 @@ CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmoun
 assertThat(metadata.deliveredAmount()).isEmpty();
 ```
 
-### 14. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
+### 15. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
 
 `BinaryParser.read(int bytesToRead)` previously threw `IndexOutOfBoundsException` from
 `cursor >= hex.length()` when the cursor had already run past the end of the buffer, and otherwise fell through
@@ -602,7 +631,7 @@ length overran the remaining input. Both paths are now a single up-front check t
 tried to read <bytesToRead> byte(s) but only <remainingBytes> remain
 ```
 
-This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 10 and 12.
+This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 11 and 13.
 
 A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
 buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
@@ -632,7 +661,7 @@ try {
 Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
 should also switch to `IllegalArgumentException`.
 
-### 15. `Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler
+### 16. `Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler
 
 `Permission` (introduced in `6.1.0-rc.2`, `@Beta`) gains a third concrete subtype, `UnknownPermission`, which holds a
 `PermissionValue` string that xrpl4j does not recognize as either a `TransactionType` or a `GranularPermission`.
@@ -677,7 +706,7 @@ If you previously caught the deserialization exception to detect an unrecognized
 integer, so an unknown permission cannot be used to encode a numeric permission code that bypasses the name-based
 validation.
 
-### 16. `BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer
+### 17. `BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer
 
 `BinaryParser.peek()` previously had no bounds check. With the cursor at the end of the buffer it threw a
 `StringIndexOutOfBoundsException` from `String.substring()`. It now throws `IllegalArgumentException`:
@@ -693,7 +722,7 @@ Two types peek while decoding, so this is the exception that truncated input now
 - `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
 
 Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
-described in section 10; follow `getCause()` to reach it.
+described in section 11; follow `getCause()` to reach it.
 
 `BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
 past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
@@ -811,7 +840,7 @@ message naming the rule that failed.
 - The `Issue.XRP` constant is still available and works the same way.
 - All `TransactionSigner` method signatures are unchanged. The outer-transaction signing methods (`sign()`,
   `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and `counterpartyMultiSign()`) now
-  reject a transaction with a zero `fee()`; see [Transaction Fee Model](#3-transaction-fee-model) above.
+  reject a transaction with a zero `fee()`; see [Transaction Fee Model](#4-transaction-fee-model) above.
 
 ## Additional Resources
 

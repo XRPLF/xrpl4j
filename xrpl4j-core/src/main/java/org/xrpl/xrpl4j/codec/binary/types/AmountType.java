@@ -169,12 +169,16 @@ class AmountType extends SerializedType<AmountType> {
       // XRP Amount
       assertXrpIsValid(value.asText());
 
-      final boolean isValueNegative = value.asText().startsWith("-");
+      final boolean hasNegativeSign = value.asText().startsWith("-");
+      final UnsignedLong magnitude = UnsignedLong.valueOf(
+        hasNegativeSign ? value.asText().substring(1) : value.asText()
+      );
+      // xrpld canonicalizes a zero built from JSON to non-negative, and its binary parser rejects an XRP zero with
+      // the sign bit cleared as non-canonical, so "-0" is encoded as positive zero.
+      final boolean isValueNegative = hasNegativeSign && !magnitude.equals(UnsignedLong.ZERO);
       final UnsignedByteArray number = UnsignedByteArray.fromHex(
         ByteUtils.padded(
-          UnsignedLong
-            .valueOf(isValueNegative ? value.asText().substring(1) : value.asText())
-            .toString(16),
+          magnitude.toString(16),
           16 // <-- 64 / 4
         )
       );
@@ -218,7 +222,10 @@ class AmountType extends SerializedType<AmountType> {
         .value();
 
       // MPT Amounts always have 0110_000 (0x60) as the first byte when positive or 0010_0000 (0x20) when negative.
-      int leadingByte = mptCurrencyAmount.isNegative() ? 0x20 : 0x60;
+      // xrpld canonicalizes a zero built from JSON to non-negative, so "-0" is encoded as positive zero.
+      boolean isValueNegative = mptCurrencyAmount.isNegative() &&
+        !mptCurrencyAmount.unsignedLongValue().equals(UnsignedLong.ZERO);
+      int leadingByte = isValueNegative ? 0x20 : 0x60;
       UnsignedByteArray result = UnsignedByteArray.of(UnsignedByte.of(leadingByte));
       result.append(amountBytes);
       result.append(issuanceIdBytes);
@@ -260,8 +267,12 @@ class AmountType extends SerializedType<AmountType> {
       BinaryParser parser = new BinaryParser(this.toHex());
       // We know the first byte already based on this.isMpt()
       UnsignedByte leadingByte = parser.read(1).get(0);
-      boolean isNegative = !leadingByte.isNthBitSet(2);
       UnsignedLong amount = parser.readUInt64();
+      // A zero with the sign bit cleared (leading byte 0x20) is non-canonical, but xrpld's binary parser accepts it
+      // and re-serializes it unchanged. It decodes here as "0" rather than "-0", which is what xrpld's JSON shows
+      // for it. Because encoding always emits 0x60 for zero, decoding and re-encoding such a value does not
+      // reproduce the original leading byte.
+      boolean isNegative = !leadingByte.isNthBitSet(2) && !amount.equals(UnsignedLong.ZERO);
       UnsignedByteArray issuanceId = new UInt192Type().fromParser(parser).value();
 
       String amountBase10 = amount.toString(10);

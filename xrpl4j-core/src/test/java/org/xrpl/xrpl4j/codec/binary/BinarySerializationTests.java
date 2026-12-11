@@ -88,6 +88,7 @@ import org.xrpl.xrpl4j.model.transactions.ImmutableAmmDeposit;
 import org.xrpl.xrpl4j.model.transactions.ImmutableDidDelete;
 import org.xrpl.xrpl4j.model.transactions.ImmutableDidSet;
 import org.xrpl.xrpl4j.model.transactions.ImmutableOracleDelete;
+import org.xrpl.xrpl4j.model.transactions.ImmutablePayment;
 import org.xrpl.xrpl4j.model.transactions.ImmutableXChainAccountCreateCommit;
 import org.xrpl.xrpl4j.model.transactions.ImmutableXChainAddClaimAttestation;
 import org.xrpl.xrpl4j.model.transactions.ImmutableXChainClaim;
@@ -102,6 +103,7 @@ import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceId;
 import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceSet;
 import org.xrpl.xrpl4j.model.transactions.MpTokenMetadata;
 import org.xrpl.xrpl4j.model.transactions.MpTokenNumericAmount;
+import org.xrpl.xrpl4j.model.transactions.MptCurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.NetworkId;
 import org.xrpl.xrpl4j.model.transactions.OfferCancel;
 import org.xrpl.xrpl4j.model.transactions.OfferCreate;
@@ -2631,6 +2633,58 @@ public class BinarySerializationTests {
       "37CA30F0A6";
 
     assertSerializesAndDeserializes(mpTokenIssuanceDestroy, expectedBinary);
+  }
+
+  @Test
+  void serializeXrpPaymentWithNegativeZeroAmount() throws JsonProcessingException {
+    ImmutablePayment.Builder builder = Payment.builder()
+      .account(Address.of("r45dBj4S3VvMMYXxr9vHX4Z4Ma6ifPMCkK"))
+      .destination(Address.of("rrrrrrrrrrrrrrrrrrrrBZbvji"))
+      .fee(XrpCurrencyAmount.ofDrops(789))
+      .sequence(UnsignedInteger.valueOf(56565656));
+
+    // The model layer writes a negative zero XRP amount as the JSON string "-0".
+    Payment negativeZeroPayment = builder.amount(XrpCurrencyAmount.ofDrops(UnsignedLong.ZERO, true)).build();
+    String negativeZeroJson = objectMapper.writeValueAsString(negativeZeroPayment);
+    assertThat(objectMapper.readTree(negativeZeroJson).get("Amount").isTextual()).isTrue();
+    assertThat(objectMapper.readTree(negativeZeroJson).get("Amount").asText()).isEqualTo("-0");
+
+    // The binary codec encodes it as canonical positive zero: Amount field header (0x61) + 4000000000000000.
+    String negativeZeroBinary = binaryCodec.encode(negativeZeroJson);
+    assertThat(negativeZeroBinary).contains("614000000000000000");
+    assertThat(negativeZeroBinary).doesNotContain("610000000000000000");
+
+    // ...which is byte-for-byte what a positive zero amount encodes to.
+    Payment zeroPayment = builder.amount(XrpCurrencyAmount.ofDrops(UnsignedLong.ZERO)).build();
+    assertThat(negativeZeroBinary).isEqualTo(binaryCodec.encode(objectMapper.writeValueAsString(zeroPayment)));
+  }
+
+  @Test
+  void serializeMptPaymentWithNegativeZeroAmount() throws JsonProcessingException {
+    MpTokenIssuanceId issuanceId = MpTokenIssuanceId.of("00002403C84A0A28E0190E208E982C352BBD5006600555CF");
+    ImmutablePayment.Builder builder = Payment.builder()
+      .account(Address.of("r45dBj4S3VvMMYXxr9vHX4Z4Ma6ifPMCkK"))
+      .destination(Address.of("rrrrrrrrrrrrrrrrrrrrBZbvji"))
+      .fee(XrpCurrencyAmount.ofDrops(789))
+      .sequence(UnsignedInteger.valueOf(56565656));
+
+    // The model layer writes a negative zero MPT amount with a `value` of "-0".
+    Payment negativeZeroPayment = builder
+      .amount(MptCurrencyAmount.builder().mptIssuanceId(issuanceId).value("-0").build())
+      .build();
+    String negativeZeroJson = objectMapper.writeValueAsString(negativeZeroPayment);
+    assertThat(objectMapper.readTree(negativeZeroJson).get("Amount").get("value").asText()).isEqualTo("-0");
+
+    // The binary codec encodes it as canonical positive zero: Amount field header (0x61) + leading byte 0x60.
+    String negativeZeroBinary = binaryCodec.encode(negativeZeroJson);
+    assertThat(negativeZeroBinary).contains("61600000000000000000" + issuanceId.value());
+    assertThat(negativeZeroBinary).doesNotContain("61200000000000000000" + issuanceId.value());
+
+    // ...which is byte-for-byte what a positive zero amount encodes to.
+    Payment zeroPayment = builder
+      .amount(MptCurrencyAmount.builder().mptIssuanceId(issuanceId).value("0").build())
+      .build();
+    assertThat(negativeZeroBinary).isEqualTo(binaryCodec.encode(objectMapper.writeValueAsString(zeroPayment)));
   }
 
   private <T extends Transaction> void assertSerializesAndDeserializes(

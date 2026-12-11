@@ -67,16 +67,16 @@ abstract class BaseSerializerTypeTest {
               amountType.toJson().get("value").asText().equals("0.0")
             )
         ) {
-          // An apparent bug in AmountType always sets the negative/positive boolean to `negative` when the amount
-          // values are `0` or `0.0`, so this special case must exist in order for tests to pass. Once
-          // https://github.com/XRPLF/xrpl4j/issues/610 is fixed, then this block can be removed and all tests should
-          // adhere to the single fixture check.
+          // A zero-value IOU amount has exactly one canonical encoding, `0x8000000000000000`, which has the
+          // "not XRP" bit set and the sign bit clear. xrpld serializes every zero IOU amount this way regardless of
+          // sign (and parses it back as non-negative zero), so `isPositive()` -- which only inspects the sign bit --
+          // is always `false` here, no matter what the fixture's `is_negative` says.
           assertThat(amountType.isPositive()).isFalse();
-        } else {  // <-- XRP or MPT
-          // XRP Note: In theory XRP should never be negative, however the binary codec supports negative and positive
-          // zero-value XRP amounts.
-          // MPT Note: MPT code honors the sign-bit in STAmount and also honorts the leading negative-sign in front
-          // of any zeros.
+        } else {  // <-- XRP, MPT, or non-zero IOU
+          // XRP Note: The binary codec supports negative XRP amounts, but zero is never negative: `-0` is encoded as
+          // canonical positive zero (`0x4000000000000000`), which is the only zero-value XRP encoding xrpld accepts.
+          // MPT Note: MPT code honors the sign-bit in STAmount for non-zero values, but `-0` is encoded as canonical
+          // positive zero (leading byte `0x60`), which is what xrpld produces from the same JSON.
           assertThat(amountType.isPositive()).isEqualTo(!fixture.isNegative());
         }
         assertThat(amountType.isNative()).isEqualTo(fixture.isNative());

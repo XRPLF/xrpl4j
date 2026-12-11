@@ -48,6 +48,8 @@ Version 7.0.0 introduces several breaking changes:
     throwing, and accepts only the canonical DER encoding of a signature.
 19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
     whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+22. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer encodes a zero
+    amount with the sign bit cleared, and an MPT zero with the sign bit cleared decodes to `"0"`.
 
 ## Breaking Changes
 
@@ -844,6 +846,48 @@ more care:
 ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
 ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
 ```
+
+### 22. `"-0"` XRP and MPT amounts encode as canonical positive zero
+
+The binary codec previously carried the leading `-` of a zero amount into the encoded sign bit. An XRP amount of
+`"-0"` encoded as `0000000000000000`, and an MPT amount with a `value` of `"-0"` encoded with a leading byte of
+`0x20`. The model layer can produce such a value: `XrpCurrencyAmount.ofDrops(UnsignedLong.ZERO, true)` serializes
+to `"-0"`.
+
+xrpld canonicalizes a zero XRP or MPT amount that it builds from JSON to non-negative, so it never produces either
+of those encodings from JSON. When it parses binary, it rejects XRP `0000000000000000` ("negative zero is not
+canonical"), so a transaction built from a `"-0"` XRP amount could be encoded and signed but not submitted. An MPT
+zero with a leading byte of `0x20` is different: xrpld's binary parser accepts it, keeps the sign bit as parsed,
+and writes `0x20` back when it re-serializes the amount.
+
+Both `"-0"` forms now encode as positive zero, the same bytes as `"0"`: `4000000000000000` for XRP and a leading
+byte of `0x60` for MPT.
+
+Decoding is normalized the same way. An MPT amount with a leading byte of `0x20` and a zero value now decodes to a
+`value` of `"0"` instead of `"-0"`, which is also what xrpld's own JSON shows for that amount. XRP
+`0000000000000000` already decoded to `"0"`. As a result, decoding and then re-encoding is not byte-preserving for
+that one non-canonical MPT input: a blob holding `0x20` followed by a zero value decodes to `"0"` and re-encodes
+with `0x60`, where v6 reproduced the original `0x20`. If you need the exact bytes of a blob you received (for
+example to hash it or to verify a signature over it), use the blob itself rather than the result of decoding and
+re-encoding it.
+
+Non-zero negative amounts are unchanged, and so are issued-currency (IOU) amounts, where every zero already
+encoded as `8000000000000000`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+binaryCodec.encode("{\"Amount\":\"-0\"}"); // 610000000000000000
+
+// After (v7.0.0):
+binaryCodec.encode("{\"Amount\":\"-0\"}"); // 614000000000000000
+```
+
+No code change is needed unless you compare encoded bytes or signing hashes against values produced by an earlier
+version from a `"-0"` amount, or rely on decode-then-encode reproducing an MPT `0x20` zero.
+`MptCurrencyAmount.isNegative()` is a model-layer method and is not affected: it still returns `true` for a
+`value` of `"-0"`.
 
 ## Backward Compatibility
 

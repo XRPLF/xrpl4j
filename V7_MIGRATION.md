@@ -46,6 +46,8 @@ Version 7.0.0 introduces several breaking changes:
     value at or above the curve order throws `IllegalArgumentException`.
 18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
     throwing, and accepts only the canonical DER encoding of a signature.
+19. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer emits a
+    negative-zero encoding, which xrpld treats as non-canonical.
 
 ## Breaking Changes
 
@@ -804,6 +806,35 @@ boolean valid = signatureService.verify(signer, transaction);
 Code that relied on the exception to tell a non-canonical signature apart from a signature that does not match
 should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
 message naming the rule that failed.
+
+### 19. `"-0"` XRP and MPT amounts encode as canonical positive zero
+
+The binary codec previously carried the leading `-` of a zero amount into the encoded sign bit. An XRP amount of
+`"-0"` encoded as `0000000000000000`, and an MPT amount with a `value` of `"-0"` encoded with a leading byte of
+`0x20`. xrpld canonicalizes a zero XRP or MPT amount to non-negative, never emits either of those encodings, and
+rejects `0000000000000000` when it parses a transaction ("negative zero is not canonical"), so a transaction
+built from a `"-0"` XRP amount could be encoded and signed but not submitted.
+
+Both now encode as positive zero, the same bytes as `"0"`: `4000000000000000` for XRP and a leading byte of `0x60`
+for MPT. Decoding is normalized the same way: an MPT amount with a leading byte of `0x20` and a zero value now
+decodes to a `value` of `"0"` instead of `"-0"` (XRP `0000000000000000` already decoded to `"0"`).
+
+Non-zero negative amounts are unchanged, and so are issued-currency (IOU) amounts, where every zero already
+encoded as `8000000000000000`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+binaryCodec.encode("{\"Amount\":\"-0\"}"); // 610000000000000000
+
+// After (v7.0.0):
+binaryCodec.encode("{\"Amount\":\"-0\"}"); // 614000000000000000
+```
+
+No code change is needed unless you compare encoded bytes or signing hashes against values produced by an earlier
+version from a `"-0"` amount. `MptCurrencyAmount.isNegative()` is a model-layer method and is not affected: it
+still returns `true` for a `value` of `"-0"`.
 
 ## Backward Compatibility
 

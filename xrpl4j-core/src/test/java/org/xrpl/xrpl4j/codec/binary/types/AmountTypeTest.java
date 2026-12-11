@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.node.TextNode;
 import com.google.common.primitives.UnsignedLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.Arguments;
@@ -124,6 +125,51 @@ class AmountTypeTest extends BaseSerializerTypeTest {
   }
 
   @Test
+  void encodeNegativeZeroXrpAmount() throws JsonProcessingException {
+    // xrpld only ever emits positive zero for XRP, and rejects `0000000000000000` as non-canonical.
+    // Note: a TextNode is used because XRP amounts are JSON strings on the wire; `codec.fromJson("-0")` would instead
+    // parse a JSON number, which Jackson reads as `0`.
+    assertThat(codec.fromJson(new TextNode("0")).toHex()).isEqualTo("4000000000000000");
+    assertThat(codec.fromJson(new TextNode("-0")).toHex()).isEqualTo("4000000000000000");
+
+    AmountType negativeZero = codec.fromJson(new TextNode("-0"));
+    assertThat(negativeZero.isNative()).isTrue();
+    assertThat(negativeZero.isPositive()).isTrue();
+  }
+
+  @Test
+  void decodeZeroXrpAmount() {
+    assertThat(codec.fromHex("4000000000000000").toJson().asText()).isEqualTo("0");
+    // Non-canonical negative zero still decodes as "0" (never "-0").
+    assertThat(codec.fromHex("0000000000000000").toJson().asText()).isEqualTo("0");
+  }
+
+  @Test
+  void encodeDecodeNegativeZeroXrpAmount() throws JsonProcessingException {
+    // Encode -> Decode -> Encode
+    {
+      AmountType encoded = codec.fromJson(new TextNode("-0"));
+      assertThat(encoded.toHex()).isEqualTo("4000000000000000");
+
+      AmountType decoded = codec.fromHex(encoded.toHex());
+      assertThat(decoded.toJson().textValue()).isEqualTo("0");
+
+      assertThat(codec.fromJson(decoded.toJson()).toHex()).isEqualTo("4000000000000000");
+    }
+
+    // Decode -> Encode -> Decode (non-canonical negative zero is re-encoded in canonical form)
+    {
+      AmountType decoded = codec.fromHex("0000000000000000");
+      assertThat(decoded.toJson().textValue()).isEqualTo("0");
+
+      AmountType encoded = codec.fromJson(decoded.toJson());
+      assertThat(encoded.toHex()).isEqualTo("4000000000000000");
+
+      assertThat(codec.fromHex(encoded.toHex()).toJson().textValue()).isEqualTo("0");
+    }
+  }
+
+  @Test
   void encodeOutOfBounds() {
     // Positive (too big)
     {
@@ -207,6 +253,52 @@ class AmountTypeTest extends BaseSerializerTypeTest {
   }
 
   @Test
+  void encodeZeroCurrencyAmountIgnoresSign() {
+    // A zero issued-currency amount has a single canonical encoding regardless of how the zero is written.
+    String hex = "800000000000000000000000000000000000000055534400000000000000000000000000000000000000000000000001";
+    for (String zero : new String[] {"0", "0.0", "-0", "-0.0"}) {
+      String json = "{\"currency\":\"USD\",\"value\":\"" + zero + "\",\"issuer\":\"rrrrrrrrrrrrrrrrrrrrBZbvji\"}";
+      assertThat(codec.fromJson(json).toHex()).isEqualTo(hex);
+    }
+  }
+
+  @Test
+  void decodeZeroCurrencyAmount() {
+    assertThat(
+      codec.fromHex("800000000000000000000000000000000000000055534400000000000000000000000000000000000000000000000001")
+        .toJson().toString())
+      .isEqualTo("{\"currency\":\"USD\",\"value\":\"0\",\"issuer\":\"rrrrrrrrrrrrrrrrrrrrBZbvji\"}");
+  }
+
+  @Test
+  void encodeDecodeZeroCurrencyAmount() throws JsonProcessingException {
+    String json = "{\"currency\":\"USD\",\"value\":\"0\",\"issuer\":\"rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw\"}";
+    String hex = "800000000000000000000000000000000000000055534400000000008B1CE810C13D6F337DAC85863B3D70265A24DF44";
+
+    // Encode -> Decode -> Encode
+    {
+      AmountType encoded = codec.fromJson(json);
+      assertThat(encoded.toHex()).isEqualTo(hex);
+
+      AmountType decoded = codec.fromHex(encoded.toHex());
+      assertThat(decoded.toJson().toString()).isEqualTo(json);
+
+      assertThat(codec.fromJson(decoded.toJson()).toHex()).isEqualTo(hex);
+    }
+
+    // Decode -> Encode -> Decode
+    {
+      AmountType decoded = codec.fromHex(hex);
+      assertThat(decoded.toJson().toString()).isEqualTo(json);
+
+      AmountType encoded = codec.fromJson(decoded.toJson());
+      assertThat(encoded.toHex()).isEqualTo(hex);
+
+      assertThat(codec.fromHex(encoded.toHex()).toJson().toString()).isEqualTo(json);
+    }
+  }
+
+  @Test
   void encodeLargeCurrencyAmount() {
     String json = "{\"currency\":\"USD\",\"value\":\"1111111111111111.0\",\"issuer\":\"rrrrrrrrrrrrrrrrrrrrBZbvji\"}";
     String hex = "D843F28CB71571C700000000000000000000000055534400000000000000000000000000000000000000000000000001";
@@ -242,6 +334,57 @@ class AmountTypeTest extends BaseSerializerTypeTest {
     assertThat(fromJson.toHex())
       .isEqualTo("20000000000000006400002403C84A0A28E0190E208E982C352BBD5006600555CF");
     assertThat(fromJson.toJson().toString()).isEqualTo(json);
+  }
+
+  @Test
+  void encodeNegativeZeroMptAmount() {
+    // xrpld canonicalizes an integral zero to non-negative, so "-0" must encode with the positive (0x60) leading byte.
+    String hex = "60000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF";
+    AmountType zero = codec.fromJson(mptJson("0"));
+    assertThat(zero.toHex()).isEqualTo(hex);
+
+    AmountType negativeZero = codec.fromJson(mptJson("-0"));
+    assertThat(negativeZero.toHex()).isEqualTo(hex);
+    assertThat(negativeZero.isMpt()).isTrue();
+    assertThat(negativeZero.isPositive()).isTrue();
+  }
+
+  @Test
+  void decodeZeroMptAmount() {
+    assertThat(
+      codec.fromHex("60000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF").toJson().toString()
+    ).isEqualTo(mptJson("0"));
+    // Non-canonical negative zero decodes as "0" (never "-0").
+    assertThat(
+      codec.fromHex("20000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF").toJson().toString()
+    ).isEqualTo(mptJson("0"));
+  }
+
+  @Test
+  void encodeDecodeNegativeZeroMptAmount() throws JsonProcessingException {
+    String hex = "60000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF";
+
+    // Encode -> Decode -> Encode
+    {
+      AmountType encoded = codec.fromJson(mptJson("-0"));
+      assertThat(encoded.toHex()).isEqualTo(hex);
+
+      AmountType decoded = codec.fromHex(encoded.toHex());
+      assertThat(decoded.toJson().toString()).isEqualTo(mptJson("0"));
+
+      assertThat(codec.fromJson(decoded.toJson()).toHex()).isEqualTo(hex);
+    }
+
+    // Decode -> Encode -> Decode (non-canonical negative zero is re-encoded in canonical form)
+    {
+      AmountType decoded = codec.fromHex("20000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF");
+      assertThat(decoded.toJson().toString()).isEqualTo(mptJson("0"));
+
+      AmountType encoded = codec.fromJson(decoded.toJson());
+      assertThat(encoded.toHex()).isEqualTo(hex);
+
+      assertThat(codec.fromHex(encoded.toHex()).toJson().toString()).isEqualTo(mptJson("0"));
+    }
   }
 
   @Test
@@ -288,5 +431,12 @@ class AmountTypeTest extends BaseSerializerTypeTest {
       "}";
     assertThatThrownBy(() -> codec.fromJson(json)).isInstanceOf(IllegalArgumentException.class)
       .hasMessage("Invalid MPT mptCurrencyAmount. Maximum MPT value is (2^63 - 1)");
+  }
+
+  private static String mptJson(String value) {
+    return "{" +
+      "\"mpt_issuance_id\":\"00002403C84A0A28E0190E208E982C352BBD5006600555CF\"," +
+      "\"value\":\"" + value + "\"" +
+      "}";
   }
 }

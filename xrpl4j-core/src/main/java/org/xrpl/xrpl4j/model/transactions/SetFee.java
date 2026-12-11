@@ -44,14 +44,17 @@ import java.util.Optional;
  * {@link #reserveBaseDrops()} and {@link #reserveIncrementDrops()} each intentionally declare the older name as a
  * {@link JsonAlias}.</p>
  *
- * <p>xrpld never emits both spellings of a field in one {@link SetFee}: it requires the fields of one form and
- * rejects a {@link SetFee} that also carries a field of the other. This class does not enforce that. If a JSON
- * document carries both spellings of a field, no error is raised and the key that appears later in the document
- * wins.</p>
+ * <p>xrpld never emits both spellings of a field in one {@link SetFee}: it now requires the three {@code *Drops}
+ * fields and rejects any of {@code BaseFee}, {@code ReferenceFeeUnits}, {@code ReserveBase} and
+ * {@code ReserveIncrement}, and before {@code XRPFees} was enabled it required the reverse. This class does not
+ * enforce that. If a JSON document carries both spellings of a field, no error is raised and the key that appears
+ * later in the document wins.</p>
  *
  * <p>Serialization always writes the {@code *Drops} names, so a pre-{@code XRPFees} {@link SetFee} does not serialize
  * back to its original JSON: {@code BaseFee}, {@code ReserveBase} and {@code ReserveIncrement} are written as
- * {@code BaseFeeDrops}, {@code ReserveBaseDrops} and {@code ReserveIncrementDrops}, as decimal drops strings.</p>
+ * {@code BaseFeeDrops}, {@code ReserveBaseDrops} and {@code ReserveIncrementDrops}, as decimal drops strings.
+ * {@code ReferenceFeeUnits} is still written when present, so the result is a mix of the two forms that xrpld would
+ * not accept and that does not reproduce the original transaction.</p>
  *
  * @see "https://xrpl.org/setfee.html"
  */

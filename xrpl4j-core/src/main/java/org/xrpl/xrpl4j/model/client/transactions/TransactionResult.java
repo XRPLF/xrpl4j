@@ -112,8 +112,10 @@ public interface TransactionResult<TxnType extends Transaction> extends XrplResu
    *
    * <p>Both {@code meta} and {@code metaData} are intentionally accepted as the JSON key for this field, because
    * xrpld uses both: the {@code tx} and {@code account_tx} methods return transaction metadata as {@code meta},
-   * whereas the transactions expanded in a {@code ledger} response carry it as {@code metaData} under API version 1
-   * and as {@code meta} under API version 2 and later. xrpld never emits both keys for one transaction.</p>
+   * whereas the transactions expanded in a {@code ledger} response carry it as {@code metaData} under API version 1.
+   * (Under API version 2 and later, a {@code ledger} response also uses {@code meta}, but nests the transaction
+   * fields under {@code tx_json}, a shape this class does not read; xrpl4j does not request that API version.) xrpld
+   * never emits both keys for one transaction.</p>
    *
    * <p>If a JSON document carries both keys, no error is raised and {@code meta} takes precedence regardless of the
    * order of the keys (see {@link org.xrpl.xrpl4j.model.jackson.modules.TransactionResultDeserializer}). This field

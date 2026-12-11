@@ -729,8 +729,8 @@ over the same hex instead. Code that skipped past the end and relied on a later 
 ### 17. XChainBridge support removed
 
 xrpld removed the `XChainBridge` amendment ([XRPLF/rippled#8255](https://github.com/XRPLF/rippled/pull/8255)). It was
-never enabled on Mainnet, Testnet or Devnet, and every XChain type in xrpl4j was marked `@Beta`. The following are
-removed:
+never enabled on Mainnet, Testnet or Devnet. Most XChain types in xrpl4j were marked `@Beta`, but
+`XChainModifyBridgeFlags` and the codec's `XChainBridgeType` were not. The following are removed:
 
 - Transactions `XChainAccountCreateCommit`, `XChainAddAccountCreateAttestation`, `XChainAddClaimAttestation`,
   `XChainClaim`, `XChainCommit`, `XChainCreateBridge`, `XChainCreateClaimId` and `XChainModifyBridge`, their
@@ -742,9 +742,11 @@ removed:
 - `TransactionSigner.sign(P, Attestation)` and `SignatureUtils.toSignableBytes(Attestation)`.
 
 **Migration:** delete code that uses these types. A custom `TransactionSigner` or `SignatureService` implementation
-must also delete its `sign(P, Attestation)` override, since the interface no longer declares it. Reading an XChain
-transaction from an old ledger still works: it deserializes as an `UnknownTransaction`, and an XChain ledger entry in
-transaction metadata as a `MetaUnknownObject`.
+must also delete its `sign(P, Attestation)` override, since the interface no longer declares it.
+
+An XChain transaction from an old ledger still deserializes, as an `UnknownTransaction` whose `unknownFields()` hold its
+XChain fields. An XChain ledger entry in transaction metadata deserializes as a `MetaUnknownObject`, which keeps none of
+its fields, so they can't be read and are dropped if the metadata is serialized again.
 
 ## Backward Compatibility
 

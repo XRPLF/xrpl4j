@@ -42,6 +42,10 @@ Version 7.0.0 introduces several breaking changes:
 16. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
     `IllegalArgumentException` instead of failing with `StringIndexOutOfBoundsException` or moving the cursor out of
     range.
+17. **`PrivateKey` rejects out-of-range secp256k1 keys** — constructing a secp256k1 `PrivateKey` from zero or from a
+    value at or above the curve order throws `IllegalArgumentException`.
+18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
+    throwing, and accepts only the canonical DER encoding of a signature.
 
 ## Breaking Changes
 
@@ -723,6 +727,83 @@ try {
 Code that used `skip` with a negative argument to rewind the parser has no replacement; build a new `BinaryParser`
 over the same hex instead. Code that skipped past the end and relied on a later `read` to fail should expect the
 `IllegalArgumentException` from `skip` itself.
+
+### 17. `PrivateKey` rejects out-of-range secp256k1 keys
+
+A secp256k1 private key is a scalar in the range `[1, N-1]`, where `N` is the order of the curve
+(`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`). `PrivateKey` previously accepted any 32 bytes
+for a secp256k1 key and left the range check to whichever signing or key-derivation code later consumed the key.
+`PrivateKey.fromNaturalBytes()`, `PrivateKey.fromPrefixedBytes()`, and the deprecated `PrivateKey.of()` now throw
+`IllegalArgumentException` when the key type is secp256k1 and the value is zero or is greater than or equal to `N`:
+
+```
+secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve.
+```
+
+ed25519 keys are unaffected, because every 32-byte value is a valid ed25519 private key. Keys derived from a `Seed`
+are always in range, so this only affects callers that supply raw secp256k1 key bytes.
+
+**Migration:**
+
+No change is needed for valid keys. Code that builds a secp256k1 `PrivateKey` from untrusted or placeholder bytes
+(for example, an all-zero or all-`0xFF` value in a test fixture) must supply an in-range value, or handle the
+exception:
+
+```java
+// Before (v6.x.x): succeeds, and fails later (or not at all) when the key is used.
+PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+
+// After (v7.0.0):
+try {
+  PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+} catch (IllegalArgumentException e) {
+  // handle an invalid secp256k1 private key
+}
+```
+
+### 18. secp256k1 signature verification returns `false` for malformed or non-canonical signatures
+
+Verifying a secp256k1 signature through `BcSignatureService` or `BcDerivedKeySignatureService` (`verify()` and
+`verifyMultiSigned()`) previously threw an unchecked exception for most invalid signature encodings. Which
+exception depended on the bytes: `IllegalArgumentException` for a well-formed but non-canonical signature (for
+example a high-S value), and `ClassCastException`, `ArrayIndexOutOfBoundsException`, `NullPointerException`, or a
+`RuntimeException` wrapping an `IOException` for bytes that are not a DER signature at all. All of these now
+return `false`.
+
+For `verifyMultiSigned()`, this means one signer with an unparseable signature no longer makes the whole call
+throw. That signer is counted as invalid, and the result depends on whether the remaining signers meet
+`minSigners`.
+
+Verification is also stricter about the encoding. A signature is accepted only if its bytes are the single
+canonical DER encoding of `r` and `s`, which is the rule xrpld applies. Previously, a valid `r` and `s` wrapped
+in a different encoding verified as `true`: trailing bytes after the SEQUENCE, a long-form length, extra elements
+after `s`, or an `r` or `s` missing its leading `0x00` byte. xrpld rejects all of these, and `verify()` now
+returns `false` for them.
+
+Signing is unchanged, and Ed25519 verification already returned `false` for malformed signatures.
+
+`EcDsaSignature.fromDer(byte[])` follows the same rules. It never returns `null` (it used to for a SEQUENCE
+whose elements were not INTEGERs) and throws `IllegalArgumentException` for every input that is not a canonical
+DER signature, in place of the mix of exception types listed above.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+boolean valid;
+try {
+  valid = signatureService.verify(signer, transaction);
+} catch (IllegalArgumentException e) {
+  valid = false; // non-canonical signature
+}
+
+// After (v7.0.0):
+boolean valid = signatureService.verify(signer, transaction);
+```
+
+Code that relied on the exception to tell a non-canonical signature apart from a signature that does not match
+should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
+message naming the rule that failed.
 
 ## Backward Compatibility
 

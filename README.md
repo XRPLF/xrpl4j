@@ -266,7 +266,7 @@ mvn clean install -DskipITs -DskipTests
 ### Running integration tests against a private xrpld image
 
 By default the local integration tests start an `xrpld` node via Testcontainers using the public image
-`rippleci/xrpld:develop`. To run them against a private xrpld image, set the `XRPLD_DOCKER_IMAGE` environment variable
+`xrplf/xrpld:develop`. To run them against a private xrpld image, set the `XRPLD_DOCKER_IMAGE` environment variable
 before invoking Maven:
 
 ```

@@ -46,6 +46,8 @@ Version 7.0.0 introduces several breaking changes:
     value at or above the curve order throws `IllegalArgumentException`.
 18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
     throwing, and accepts only the canonical DER encoding of a signature.
+19. **`BcSignatureService` takes signer `Supplier`s instead of signer instances** — the constructor that accepted an
+    `Ed25519Signer` and an `ECDSASigner` is removed.
 
 ## Breaking Changes
 
@@ -804,6 +806,34 @@ boolean valid = signatureService.verify(signer, transaction);
 Code that relied on the exception to tell a non-canonical signature apart from a signature that does not match
 should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
 message naming the rule that failed.
+
+### 19. `BcSignatureService` takes signer `Supplier`s instead of signer instances
+
+The `BcSignatureService(SignatureUtils, Ed25519Signer, ECDSASigner)` constructor is removed. BouncyCastle signers
+hold a reference to the last key they were initialized with, so a signer held by the service kept the most recently
+used private key reachable for as long as the service was, even after the caller destroyed its `PrivateKey`. The
+service now obtains a signer for each sign or verify operation from a `Supplier`.
+
+The no-argument constructor is unchanged. Code that passed its own signers should pass suppliers that create them:
+
+```java
+// Before (v6.x.x):
+SignatureService<PrivateKey> signatureService = new BcSignatureService(
+  signatureUtils,
+  new Ed25519Signer(),
+  new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+);
+
+// After (v7.0.0):
+SignatureService<PrivateKey> signatureService = new BcSignatureService(
+  signatureUtils,
+  Ed25519Signer::new,
+  () -> new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+);
+```
+
+Each supplier should return a new signer on every call. A supplier that returns a shared instance restores the old
+behavior, including the retained key.
 
 ## Backward Compatibility
 

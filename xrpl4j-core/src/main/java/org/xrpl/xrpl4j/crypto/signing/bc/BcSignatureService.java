@@ -78,30 +78,6 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
   /**
    * Required-args Constructor.
    *
-   * @param signatureUtils An {@link SignatureUtils}.
-   * @param ed25519Signer  An {@link Ed25519Signer}.
-   * @param ecdsaSigner    An {@link ECDSASigner}.
-   *
-   * @deprecated Prefer {@link #BcSignatureService(SignatureUtils, Supplier, Supplier)}. BouncyCastle signers hold a
-   *   reference to the last key they were initialized with, so the signers supplied here keep the most recently used
-   *   private key reachable for as long as this service is, even after the caller destroys its {@link PrivateKey}.
-   */
-  @Deprecated
-  public BcSignatureService(
-    final SignatureUtils signatureUtils,
-    final Ed25519Signer ed25519Signer,
-    final ECDSASigner ecdsaSigner
-  ) {
-    super(signatureUtils);
-    Objects.requireNonNull(ed25519Signer);
-    Objects.requireNonNull(ecdsaSigner);
-    this.ed25519SignerSupplier = () -> ed25519Signer;
-    this.ecdsaSignerSupplier = () -> ecdsaSigner;
-  }
-
-  /**
-   * Required-args Constructor.
-   *
    * @param signatureUtils        An {@link SignatureUtils}.
    * @param ed25519SignerSupplier A {@link Supplier} that is invoked once per sign or verify operation. It should
    *                              return a new {@link Ed25519Signer} each time, because a signer holds a reference to

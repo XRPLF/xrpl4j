@@ -121,7 +121,7 @@ class BcSignatureServiceTest {
     }
     when(ecdsaSignerMock.generateSignature(any())).thenReturn(bigInts);
 
-    this.signatureService = new BcSignatureService(signatureUtilsMock, ed25519SignerMock, ecdsaSignerMock);
+    this.signatureService = new BcSignatureService(signatureUtilsMock, () -> ed25519SignerMock, () -> ecdsaSignerMock);
   }
 
   @Test
@@ -133,14 +133,6 @@ class BcSignatureServiceTest {
 
   @Test
   void constructorWithNulls() {
-    // 4-arg Constructor
-    assertThrows(NullPointerException.class, () -> new BcSignatureService(null, ed25519SignerMock, ecdsaSignerMock));
-    assertThrows(NullPointerException.class, () -> new BcSignatureService(signatureUtilsMock, null, ecdsaSignerMock));
-    assertThrows(NullPointerException.class, () -> new BcSignatureService(signatureUtilsMock, ed25519SignerMock, null));
-  }
-
-  @Test
-  void supplierConstructorWithNulls() {
     final Supplier<Ed25519Signer> ed25519SignerSupplier = () -> ed25519SignerMock;
     final Supplier<ECDSASigner> ecdsaSignerSupplier = () -> ecdsaSignerMock;
 

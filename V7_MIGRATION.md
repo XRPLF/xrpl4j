@@ -44,10 +44,12 @@ Version 7.0.0 introduces several breaking changes:
     range.
 17. **`PrivateKey` rejects out-of-range secp256k1 keys** — constructing a secp256k1 `PrivateKey` from zero or from a
     value at or above the curve order throws `IllegalArgumentException`.
-18. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
+18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
+    throwing, and accepts only the canonical DER encoding of a signature.
+19. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
     copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
     `getUnsignedBytes()` returns a read-only view.
-19. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
+20. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
     `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
     `A-F`.
 
@@ -768,7 +770,51 @@ try {
 }
 ```
 
-### 18. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
+### 18. secp256k1 signature verification returns `false` for malformed or non-canonical signatures
+
+Verifying a secp256k1 signature through `BcSignatureService` or `BcDerivedKeySignatureService` (`verify()` and
+`verifyMultiSigned()`) previously threw an unchecked exception for most invalid signature encodings. Which
+exception depended on the bytes: `IllegalArgumentException` for a well-formed but non-canonical signature (for
+example a high-S value), and `ClassCastException`, `ArrayIndexOutOfBoundsException`, `NullPointerException`, or a
+`RuntimeException` wrapping an `IOException` for bytes that are not a DER signature at all. All of these now
+return `false`.
+
+For `verifyMultiSigned()`, this means one signer with an unparseable signature no longer makes the whole call
+throw. That signer is counted as invalid, and the result depends on whether the remaining signers meet
+`minSigners`.
+
+Verification is also stricter about the encoding. A signature is accepted only if its bytes are the single
+canonical DER encoding of `r` and `s`, which is the rule xrpld applies. Previously, a valid `r` and `s` wrapped
+in a different encoding verified as `true`: trailing bytes after the SEQUENCE, a long-form length, extra elements
+after `s`, or an `r` or `s` missing its leading `0x00` byte. xrpld rejects all of these, and `verify()` now
+returns `false` for them.
+
+Signing is unchanged, and Ed25519 verification already returned `false` for malformed signatures.
+
+`EcDsaSignature.fromDer(byte[])` follows the same rules. It never returns `null` (it used to for a SEQUENCE
+whose elements were not INTEGERs) and throws `IllegalArgumentException` for every input that is not a canonical
+DER signature, in place of the mix of exception types listed above.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+boolean valid;
+try {
+  valid = signatureService.verify(signer, transaction);
+} catch (IllegalArgumentException e) {
+  valid = false; // non-canonical signature
+}
+
+// After (v7.0.0):
+boolean valid = signatureService.verify(signer, transaction);
+```
+
+Code that relied on the exception to tell a non-canonical signature apart from a signature that does not match
+should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
+message naming the rule that failed.
+
+### 19. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
 
 `UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
 given, so destroying one array could zero bytes that another array, or a shared constant such as
@@ -823,7 +869,7 @@ bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
 bytes.append(UnsignedByte.of(0x01));
 ```
 
-### 19. Hex parsing accepts only ASCII hex digits
+### 20. Hex parsing accepts only ASCII hex digits
 
 `UnsignedByte.of(String)` parsed each digit with `BigInteger`, which accepts every character that Unicode classifies as
 a digit, such as fullwidth `Ａ` (U+FF21) and Arabic-Indic `٣` (U+0663). `UnsignedByteArray.fromHex()` also upper-cased

@@ -4,6 +4,20 @@ on:
   push:
   pull_request:
     types: [ assigned ]
+# Maven caching: every job that sets up Java caches `~/.m2/repository` with its own `actions/cache` step, under a key
+# that includes the JDK version. The `cache: maven` option of `actions/setup-java` is deliberately not used. It keys the
+# cache on the POM files only, so every job shared one cache whichever JDK it ran. Some plugins need extra artifacts on
+# newer JDKs (maven-checkstyle-plugin adds javax.xml.bind:jaxb-api on JDK 9 and later). A cache saved by a JDK 8 job
+# does not hold them, so every job on a newer JDK downloaded them on every run, and the build failed whenever one of
+# those downloads did.
+#   - `key` names the cache: the OS, the CPU architecture, the JDK version and a hash of every pom.xml. A job reuses a
+#     cache only when all four match, so a POM change starts a new cache.
+#   - `restore-keys` is the fallback when no cache matches `key` exactly (i.e., after a POM change). The job then starts
+#     from the newest cache for the same OS, architecture and JDK, downloads only what is missing, and saves the result
+#     under the new `key`.
+#
+# Every `mvn` command runs with `-e`, which prints the full stack trace when a build fails. Without it, Maven reports
+# only that an artifact could not be resolved, not why (e.g., a timeout or an HTTP 429 from the repository).
 jobs:
   resolve_xrpld_image:
     runs-on: ubuntu-latest
@@ -70,10 +84,17 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: ./.github/actions/setup-java
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '8'
+      - name: Cache the Maven repository (JDK 8)
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-jdk8-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-jdk8-
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -111,10 +132,17 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: ./.github/actions/setup-java
+        uses: actions/setup-java@v5
         with:
           distribution: 'semeru'
           java-version: '8'
+      - name: Cache the Maven repository (JDK 8)
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-jdk8-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-jdk8-
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -134,10 +162,17 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: ./.github/actions/setup-java
+        uses: actions/setup-java@v5
         with:
           distribution: 'zulu'
           java-version: '8'
+      - name: Cache the Maven repository (JDK 8)
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-jdk8-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-jdk8-
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -163,10 +198,17 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java version
       - name: Set up JDK ${{ matrix.java }}
-        uses: ./.github/actions/setup-java
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
+      - name: Cache the Maven repository (JDK ${{ matrix.java }})
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-jdk${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-jdk${{ matrix.java }}-
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -185,10 +227,17 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Temurin 21
       - name: Set up Temurin v21
-        uses: ./.github/actions/setup-java
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: 21
+      - name: Cache the Maven repository (JDK 21)
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-jdk21-
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -209,10 +258,17 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 17
       - name: Set up JDK 21
-        uses: ./.github/actions/setup-java
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
+      - name: Cache the Maven repository (JDK 21)
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-jdk21-
       # Set up Android
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -280,10 +336,17 @@ jobs:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
       - name: Set up JDK ${{ matrix.java }}
-        uses: ./.github/actions/setup-java
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
+      - name: Cache the Maven repository (JDK ${{ matrix.java }})
+        uses: actions/cache@v6
+        with:
+          path: ~/.m2/repository
+          key: maven-${{ runner.os }}-${{ runner.arch }}-jdk${{ matrix.java }}-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-jdk${{ matrix.java }}-
       - name: Set up QEMU for amd64 emulation
         if: matrix.setup_qemu
         uses: docker/setup-qemu-action@v3

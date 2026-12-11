@@ -684,7 +684,7 @@ public class XrplClientTest {
           .engineResultCode(200)
           .engineResultMessage("Submitted")
           .transactionBlob("blob")
-          .transaction(mock(TransactionResult.class))
+          .transactionResult(mock(TransactionResult.class))
           .build();
         return (T) submitMultiSignedResult;
       }

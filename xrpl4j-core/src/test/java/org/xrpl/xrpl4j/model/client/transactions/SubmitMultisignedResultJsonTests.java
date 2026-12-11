@@ -54,7 +54,7 @@ public class SubmitMultisignedResultJsonTests extends AbstractJsonTest {
         "8EE009A5879113EAA5BA15C7BB0F612A87F4103E793AC919BD1E3C174473045022100FEE8D8FA2D06CE49E9124567DCA26" +
         "5A21A9F5465F4A9279F075E4CE27E4430DE022042D5305777DA1A7801446780308897699412E4EDF0E1AEFDF3C8A0532BD" +
         "E4D0881143A4C02EA95AD6AC3BED92FA036E0BBFB712C030CE1F1")
-      .transaction(TransactionResult.<TrustSet>builder()
+      .transactionResult(TransactionResult.<TrustSet>builder()
         .transaction(
           TrustSet.builder()
             .account(Address.of("rEuLyBCvcw4CFmzv8RepSiAoNgF8tTGJQC"))

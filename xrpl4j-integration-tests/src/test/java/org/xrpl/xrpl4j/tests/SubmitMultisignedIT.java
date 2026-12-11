@@ -168,7 +168,7 @@ public class SubmitMultisignedIT extends AbstractIT {
     String libraryCalculatedHash = signedTransaction.hash().value();
 
     SubmitMultiSignedResult<Payment> submitMultiSignedResult = xrplClient.submitMultisigned(signedTransaction);
-    assertThat(submitMultiSignedResult.transaction().hash().value()).isEqualTo(libraryCalculatedHash);
+    assertThat(submitMultiSignedResult.transactionResult().hash().value()).isEqualTo(libraryCalculatedHash);
     assertThat(submitMultiSignedResult.engineResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
     logSubmitResult(submitMultiSignedResult);
   }
@@ -213,7 +213,7 @@ public class SubmitMultisignedIT extends AbstractIT {
     String libraryCalculatedHash = signedTransaction.hash().value();
 
     SubmitMultiSignedResult<Payment> submitMultiSignedResult = xrplClient.submitMultisigned(signedTransaction);
-    assertThat(submitMultiSignedResult.transaction().hash().value()).isEqualTo(libraryCalculatedHash);
+    assertThat(submitMultiSignedResult.transactionResult().hash().value()).isEqualTo(libraryCalculatedHash);
     assertThat(submitMultiSignedResult.engineResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
     logSubmitResult(submitMultiSignedResult);
 

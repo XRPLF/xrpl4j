@@ -76,7 +76,7 @@ abstract class BaseSerializerTypeTest {
           // XRP Note: The binary codec supports negative XRP amounts, but zero is never negative: `-0` is encoded as
           // canonical positive zero (`0x4000000000000000`), which is the only zero-value XRP encoding xrpld accepts.
           // MPT Note: MPT code honors the sign-bit in STAmount for non-zero values, but `-0` is encoded as canonical
-          // positive zero (leading byte `0x60`), matching xrpld.
+          // positive zero (leading byte `0x60`), which is what xrpld produces from the same JSON.
           assertThat(amountType.isPositive()).isEqualTo(!fixture.isNegative());
         }
         assertThat(amountType.isNative()).isEqualTo(fixture.isNative());

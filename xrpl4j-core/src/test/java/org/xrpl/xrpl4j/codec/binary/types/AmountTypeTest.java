@@ -338,7 +338,8 @@ class AmountTypeTest extends BaseSerializerTypeTest {
 
   @Test
   void encodeNegativeZeroMptAmount() {
-    // xrpld canonicalizes an integral zero to non-negative, so "-0" must encode with the positive (0x60) leading byte.
+    // xrpld canonicalizes an integral zero built from JSON to non-negative, so "-0" must encode with the positive
+    // (0x60) leading byte.
     String hex = "60000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF";
     AmountType zero = codec.fromJson(mptJson("0"));
     assertThat(zero.toHex()).isEqualTo(hex);
@@ -354,7 +355,8 @@ class AmountTypeTest extends BaseSerializerTypeTest {
     assertThat(
       codec.fromHex("60000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF").toJson().toString()
     ).isEqualTo(mptJson("0"));
-    // Non-canonical negative zero decodes as "0" (never "-0").
+    // Non-canonical negative zero decodes as "0" (never "-0"). xrpld's binary parser accepts this form and its JSON
+    // also shows "0" for it.
     assertThat(
       codec.fromHex("20000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF").toJson().toString()
     ).isEqualTo(mptJson("0"));
@@ -375,7 +377,8 @@ class AmountTypeTest extends BaseSerializerTypeTest {
       assertThat(codec.fromJson(decoded.toJson()).toHex()).isEqualTo(hex);
     }
 
-    // Decode -> Encode -> Decode (non-canonical negative zero is re-encoded in canonical form)
+    // Decode -> Encode -> Decode. A non-canonical negative zero is re-encoded in canonical form, so this round trip
+    // is deliberately not byte-preserving for the 0x20 leading byte.
     {
       AmountType decoded = codec.fromHex("20000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF");
       assertThat(decoded.toJson().toString()).isEqualTo(mptJson("0"));

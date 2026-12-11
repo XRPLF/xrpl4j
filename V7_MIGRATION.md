@@ -42,6 +42,8 @@ Version 7.0.0 introduces several breaking changes:
 16. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
     `IllegalArgumentException` instead of failing with `StringIndexOutOfBoundsException` or moving the cursor out of
     range.
+17. **XChainBridge support removed** — the XChain transactions, ledger objects, flags, wrappers and attestation
+    signing methods are gone, because xrpld removed the `XChainBridge` amendment.
 
 ## Breaking Changes
 
@@ -724,11 +726,34 @@ Code that used `skip` with a negative argument to rewind the parser has no repla
 over the same hex instead. Code that skipped past the end and relied on a later `read` to fail should expect the
 `IllegalArgumentException` from `skip` itself.
 
+### 17. XChainBridge support removed
+
+xrpld removed the `XChainBridge` amendment ([XRPLF/rippled#8255](https://github.com/XRPLF/rippled/pull/8255)). It was
+never enabled on Mainnet, Testnet or Devnet. Most XChain types in xrpl4j were marked `@Beta`, but
+`XChainModifyBridgeFlags` and the codec's `XChainBridgeType` were not. The following are removed:
+
+- Transactions `XChainAccountCreateCommit`, `XChainAddAccountCreateAttestation`, `XChainAddClaimAttestation`,
+  `XChainClaim`, `XChainCommit`, `XChainCreateBridge`, `XChainCreateClaimId` and `XChainModifyBridge`, their
+  `TransactionType` constants, and `XChainModifyBridgeFlags`.
+- Ledger objects `BridgeObject`, `XChainOwnedClaimIdObject` and `XChainOwnedCreateAccountClaimIdObject`, their
+  `LedgerEntryType` and `MetaLedgerEntryType` constants, and their `Meta*` counterparts.
+- `XChainBridge`, `XChainClaimId`, `XChainCount`, `Attestation`, `AttestationClaim` and `AttestationCreateAccount`.
+- `LedgerEntryRequestParams.bridge(...)`, `bridgeAccount()` and `bridge()`.
+- `TransactionSigner.sign(P, Attestation)` and `SignatureUtils.toSignableBytes(Attestation)`.
+
+**Migration:** delete code that uses these types. A custom `TransactionSigner` or `SignatureService` implementation
+must also delete its `sign(P, Attestation)` override, since the interface no longer declares it.
+
+An XChain transaction from an old ledger still deserializes, as an `UnknownTransaction` whose `unknownFields()` hold its
+XChain fields. An XChain ledger entry in transaction metadata deserializes as a `MetaUnknownObject`, which keeps none of
+its fields, so they can't be read and are dropped if the metadata is serialized again.
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.
 - The `Issue.XRP` constant is still available and works the same way.
-- All `TransactionSigner` method signatures are unchanged. The outer-transaction signing methods (`sign()`,
+- All `TransactionSigner` method signatures are unchanged except the removed `sign(P, Attestation)` (see
+  [XChainBridge support removed](#17-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,
   `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and `counterpartyMultiSign()`) now
   reject a transaction with a zero `fee()`; see [Transaction Fee Model](#3-transaction-fee-model) above.
 

@@ -23,6 +23,7 @@ package org.xrpl.xrpl4j.model.client.transactions;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.json.JSONException;
@@ -265,5 +266,74 @@ public class TransactionResultJsonTests extends AbstractJsonTest {
       objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
     );
     assertThat(deserialized).isEqualTo(paymentResult);
+  }
+
+  /**
+   * Builds a {@link TransactionResult} JSON document whose transaction fields are followed by the supplied members.
+   *
+   * @param metadataFields Comma-separated JSON members to append, written in the order given.
+   *
+   * @return A JSON {@link String}.
+   */
+  private static String paymentResultJson(String metadataFields) {
+    return "{" +
+      "\"Account\":\"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"," +
+      "\"Amount\":\"1000000000\"," +
+      "\"Destination\":\"r3ubyDp4gPGKH5bJx9KMmzpTSTW7EtRixS\"," +
+      "\"Fee\":\"12\"," +
+      "\"Sequence\":2062126," +
+      "\"SigningPubKey\":\"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
+      "\"TransactionType\":\"Payment\"," +
+      "\"hash\":\"E939C30F233E3E6B0A9F829BDDA258CB9DA38D11C0F66C7D60E38B9D9FA987B8\"," +
+      metadataFields + "}";
+  }
+
+  // The following tests pin the behavior documented on TransactionResult#metadata(): both `meta` and `metaData` are
+  // accepted, `meta` takes precedence regardless of key order when both are present, and `meta` is what is written.
+
+  private static final String META_SUCCESS =
+    "\"meta\":{\"TransactionIndex\":1,\"TransactionResult\":\"tesSUCCESS\"}";
+  private static final String META_DATA_FAILURE =
+    "\"metaData\":{\"TransactionIndex\":2,\"TransactionResult\":\"tecNO_DST\"}";
+
+  @Test
+  public void metaTakesPrecedenceWhenItFollowsMetaData() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(META_DATA_FAILURE + "," + META_SUCCESS),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.metadata()).isPresent();
+    assertThat(result.metadata().get().transactionResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
+    assertThat(result.metadata().get().transactionIndex()).isEqualTo(UnsignedInteger.ONE);
+    assertThat(result.transaction().unknownFields().isEmpty()).isTrue();
+  }
+
+  @Test
+  public void metaTakesPrecedenceWhenItPrecedesMetaData() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(META_SUCCESS + "," + META_DATA_FAILURE),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.metadata()).isPresent();
+    assertThat(result.metadata().get().transactionResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
+    assertThat(result.metadata().get().transactionIndex()).isEqualTo(UnsignedInteger.ONE);
+    assertThat(result.transaction().unknownFields().isEmpty()).isTrue();
+  }
+
+  @Test
+  public void metaDataOnlyIsAcceptedAndSerializesAsMeta() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(META_DATA_FAILURE),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.metadata()).isPresent();
+    assertThat(result.metadata().get().transactionResult()).isEqualTo("tecNO_DST");
+
+    JsonNode reserialized = objectMapper.readTree(objectMapper.writeValueAsString(result));
+    assertThat(reserialized.has("meta")).isTrue();
+    assertThat(reserialized.has("metaData")).isFalse();
   }
 }

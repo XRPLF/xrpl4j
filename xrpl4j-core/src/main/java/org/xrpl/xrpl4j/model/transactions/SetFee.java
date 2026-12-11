@@ -37,6 +37,22 @@ import java.util.Optional;
  * A {@link SetFee} pseudo-transaction marks a change in transaction cost or reserve requirements as a result of Fee
  * Voting.
  *
+ * <p>This pseudo-transaction has two JSON forms. Before the {@code XRPFees} amendment it carried {@code BaseFee} (a
+ * hex string), {@code ReferenceFeeUnits}, {@code ReserveBase} and {@code ReserveIncrement}; that form now exists only
+ * in historical ledgers. Since {@code XRPFees} it carries {@code BaseFeeDrops}, {@code ReserveBaseDrops} and
+ * {@code ReserveIncrementDrops} instead. So that both forms populate the same accessors, {@link #baseFeeDrops()},
+ * {@link #reserveBaseDrops()} and {@link #reserveIncrementDrops()} each intentionally declare the older name as a
+ * {@link JsonAlias}.</p>
+ *
+ * <p>xrpld never emits both spellings of a field in one {@link SetFee}: it requires the fields of one form and
+ * rejects a {@link SetFee} that also carries a field of the other. This class does not enforce that. If a JSON
+ * document carries both spellings of a field, no error is raised and the key that appears later in the document
+ * wins.</p>
+ *
+ * <p>Serialization always writes the {@code *Drops} names, so a pre-{@code XRPFees} {@link SetFee} does not serialize
+ * back to its original JSON: {@code BaseFee}, {@code ReserveBase} and {@code ReserveIncrement} are written as
+ * {@code BaseFeeDrops}, {@code ReserveBaseDrops} and {@code ReserveIncrementDrops}, as decimal drops strings.</p>
+ *
  * @see "https://xrpl.org/setfee.html"
  */
 @Value.Immutable
@@ -73,6 +89,11 @@ public interface SetFee extends Transaction {
    *
    * <p>This field will also be populated with the {@code BaseFee} value from any {@link SetFee} transactions
    * that occurred before the XRPFees amendment took effect.</p>
+   *
+   * <p>The {@code BaseFee} alias is intentional. {@code BaseFee} is parsed as a hex string, whereas
+   * {@code BaseFeeDrops} is parsed as decimal drops. If a JSON document carries both {@code BaseFeeDrops} and
+   * {@code BaseFee}, the key that appears later in the document wins. This field is always serialized as
+   * {@code BaseFeeDrops}.</p>
    *
    * @return An {@link XrpCurrencyAmount}.
    */
@@ -111,6 +132,10 @@ public interface SetFee extends Transaction {
    * <p>This field will also be populated with the {@code ReserveBase} value from any {@link SetFee} transactions
    * that occurred before the XRPFees amendment took effect.</p>
    *
+   * <p>The {@code ReserveBase} alias is intentional. If a JSON document carries both
+   * {@code ReserveBaseDrops} and {@code ReserveBase}, the key that appears later in the document wins.
+   * This field is always serialized as {@code ReserveBaseDrops}.</p>
+   *
    * @return An {@link XrpCurrencyAmount}.
    */
   @JsonProperty("ReserveBaseDrops")
@@ -137,6 +162,10 @@ public interface SetFee extends Transaction {
    *
    * <p>This field will also be populated with the {@code ReserveIncrement} value from any {@link SetFee} transactions
    * that occurred before the XRPFees amendment took effect.</p>
+   *
+   * <p>The {@code ReserveIncrement} alias is intentional. If a JSON document carries both
+   * {@code ReserveIncrementDrops} and {@code ReserveIncrement}, the key that appears later in the document wins.
+   * This field is always serialized as {@code ReserveIncrementDrops}.</p>
    *
    * @return An {@link XrpCurrencyAmount}.
    */

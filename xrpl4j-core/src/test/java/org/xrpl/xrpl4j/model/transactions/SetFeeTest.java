@@ -25,6 +25,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
@@ -517,5 +518,116 @@ public class SetFeeTest extends AbstractJsonTest {
     assertThat(setFee.getClass().getMethod("flags").invoke(setFee)).isEqualTo(TransactionFlags.EMPTY);
     assertThat(setFee.unknownFields()).doesNotContainKey("Flags");
     assertThat(objectMapper.readTree(objectMapper.writeValueAsString(setFee)).get("Flags").asInt()).isZero();
+  }
+
+  /**
+   * Builds a {@link SetFee} JSON document from the supplied fee fields, which are written in the order given.
+   *
+   * @param feeFields Comma-separated JSON members for the fee fields.
+   *
+   * @return A JSON {@link String}.
+   */
+  private static String setFeeJson(String feeFields) {
+    return "{" +
+      "\"Account\":\"rrrrrrrrrrrrrrrrrrrrrhoLvTp\"," +
+      "\"Fee\":\"0\"," +
+      "\"LedgerSequence\":66462465," +
+      "\"Sequence\":0," +
+      "\"SigningPubKey\":\"\"," +
+      "\"TransactionType\":\"SetFee\"," +
+      feeFields + "}";
+  }
+
+  // The following tests pin the behavior documented on SetFee: each *Drops field has a pre-XRPFees @JsonAlias, and if
+  // a document carries both spellings (which xrpld never emits), the later key wins and no error is raised.
+
+  @Test
+  public void baseFeeDropsWinsWhenItFollowsBaseFee() throws JsonProcessingException {
+    // BaseFee is hex ("ff" is 255 drops), BaseFeeDrops is decimal drops.
+    String json = setFeeJson(
+      "\"BaseFee\":\"ff\",\"BaseFeeDrops\":\"10\"," +
+        "\"ReserveBaseDrops\":\"10000000\",\"ReserveIncrementDrops\":\"2000000\""
+    );
+
+    SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
+    assertThat(setFee.baseFeeDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(10));
+  }
+
+  @Test
+  public void baseFeeWinsWhenItFollowsBaseFeeDrops() throws JsonProcessingException {
+    // BaseFee is hex ("ff" is 255 drops), BaseFeeDrops is decimal drops.
+    String json = setFeeJson(
+      "\"BaseFeeDrops\":\"10\",\"BaseFee\":\"ff\"," +
+        "\"ReserveBaseDrops\":\"10000000\",\"ReserveIncrementDrops\":\"2000000\""
+    );
+
+    SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
+    assertThat(setFee.baseFeeDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(255));
+  }
+
+  @Test
+  public void reserveBaseDropsWinsWhenItFollowsReserveBase() throws JsonProcessingException {
+    String json = setFeeJson(
+      "\"BaseFeeDrops\":\"10\"," +
+        "\"ReserveBase\":20000000,\"ReserveBaseDrops\":\"10000000\"," +
+        "\"ReserveIncrementDrops\":\"2000000\""
+    );
+
+    SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
+    assertThat(setFee.reserveBaseDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(10000000));
+  }
+
+  @Test
+  public void reserveBaseWinsWhenItFollowsReserveBaseDrops() throws JsonProcessingException {
+    String json = setFeeJson(
+      "\"BaseFeeDrops\":\"10\"," +
+        "\"ReserveBaseDrops\":\"10000000\",\"ReserveBase\":20000000," +
+        "\"ReserveIncrementDrops\":\"2000000\""
+    );
+
+    SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
+    assertThat(setFee.reserveBaseDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(20000000));
+  }
+
+  @Test
+  public void reserveIncrementDropsWinsWhenItFollowsReserveIncrement() throws JsonProcessingException {
+    String json = setFeeJson(
+      "\"BaseFeeDrops\":\"10\",\"ReserveBaseDrops\":\"10000000\"," +
+        "\"ReserveIncrement\":5000000,\"ReserveIncrementDrops\":\"2000000\""
+    );
+
+    SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
+    assertThat(setFee.reserveIncrementDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(2000000));
+  }
+
+  @Test
+  public void reserveIncrementWinsWhenItFollowsReserveIncrementDrops() throws JsonProcessingException {
+    String json = setFeeJson(
+      "\"BaseFeeDrops\":\"10\",\"ReserveBaseDrops\":\"10000000\"," +
+        "\"ReserveIncrementDrops\":\"2000000\",\"ReserveIncrement\":5000000"
+    );
+
+    SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
+    assertThat(setFee.reserveIncrementDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(5000000));
+  }
+
+  @Test
+  public void preXrpFeesTransactionSerializesWithDropsNames() throws JsonProcessingException {
+    String json = setFeeJson(
+      "\"ReserveIncrement\":5000000,\"ReserveBase\":20000000,\"ReferenceFeeUnits\":10,\"BaseFee\":\"a\""
+    );
+
+    Transaction setFee = objectMapper.readValue(json, Transaction.class);
+    JsonNode reserialized = objectMapper.readTree(objectMapper.writeValueAsString(setFee));
+
+    // Serialization always writes the *Drops names (as decimal drops strings), never the pre-XRPFees names, so a
+    // historical SetFee does not serialize back to its original JSON.
+    assertThat(reserialized.get("BaseFeeDrops").asText()).isEqualTo("10");
+    assertThat(reserialized.get("ReserveBaseDrops").asText()).isEqualTo("20000000");
+    assertThat(reserialized.get("ReserveIncrementDrops").asText()).isEqualTo("5000000");
+    assertThat(reserialized.get("ReferenceFeeUnits").asInt()).isEqualTo(10);
+    assertThat(reserialized.has("BaseFee")).isFalse();
+    assertThat(reserialized.has("ReserveBase")).isFalse();
+    assertThat(reserialized.has("ReserveIncrement")).isFalse();
   }
 }

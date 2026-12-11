@@ -611,6 +611,9 @@ This is the same exception type that `BinaryParser` throws for the malformed VL 
 A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
 buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
 
+`read()` with a negative `bytesToRead` used to return an empty `UnsignedByteArray` without moving the cursor. It now
+throws `IllegalArgumentException`, as `skip()` does for a negative argument (see section 16).
+
 A read that fails the check also leaves the cursor where it was. Previously, a read that overran the
 remaining input moved the cursor past every byte that was left before it threw, so after
 `new BinaryParser("00").read(2)` throws, `hasMore()` now returns `true` where it used to return `false`.
@@ -774,7 +777,9 @@ from an existing one, now copies it. No signature changed, so nothing fails at c
 behavior of existing code:
 
 - `slice(int, int)` returned a live view of its parent. Writing to the slice with `set()`, or calling `destroy()` on it,
-  changed the parent. It now returns an independent copy, and the parent is unaffected.
+  changed the parent. It now returns an independent copy, and the parent is unaffected. The reverse also holds:
+  calling `destroy()` on the parent no longer zeroes a slice taken from it. Code that keeps a slice of secret material
+  must destroy that slice as well as the parent.
 - `new UnsignedByteArray(List<UnsignedByte>)` wrapped the caller's list. Elements added to or removed from that list
   afterwards showed up in the array. The constructor now copies the list and each element.
 - `getUnsignedBytes()` returned the array's backing list, so a caller could add, remove or replace elements through it.
@@ -795,6 +800,15 @@ keyBytes.slice(0, 16).destroy();
 
 // After (v7.0.0): a slice is a copy, so destroy the parent itself
 keyBytes.destroy();
+
+// Before (v6.x.x): destroying the parent also wiped a slice that was kept
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+
+// After (v7.0.0): the slice holds its own copy of the bytes, so destroy both
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+firstHalf.destroy();
 
 // Before (v6.x.x): a write through a slice changed the parent
 buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
@@ -822,6 +836,11 @@ The same applies to everything that parses hex through them: `ByteUtils.parse()`
 lower-case and mixed-case hex is still accepted, and the exception type for invalid hex is unchanged.
 
 The message of the `NumberFormatException` no longer contains the rejected character.
+
+`UnsignedByte.of(String)` also requires exactly two characters now, and throws `NumberFormatException` otherwise. It
+used to parse the whole string as one number, so a one-character string such as `"A"` gave `0x0A` and a longer string
+with leading zeros such as `"0AB"` gave `0xAB`. `UnsignedByteArray.fromHex()` and `ByteUtils.parse()` still left-pad
+odd-length input with a zero, so they are unaffected.
 
 **Migration:**
 

@@ -124,6 +124,14 @@ public class UnsignedByteTest {
     assertThrows(NumberFormatException.class, () -> UnsignedByte.of(hex));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"", "A", "0AB", "ABCD"})
+  void ofHexStringRejectsLengthsOtherThanTwo(String hex) {
+    NumberFormatException exception = assertThrows(NumberFormatException.class, () -> UnsignedByte.of(hex));
+    assertThat(exception.getMessage())
+      .isEqualTo("Hex must be exactly 2 characters long, but was " + hex.length() + ".");
+  }
+
   @Test
   void ofHexStringErrorDoesNotEchoInput() {
     NumberFormatException exception = assertThrows(NumberFormatException.class, () -> UnsignedByte.of("ZZ"));

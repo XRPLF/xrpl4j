@@ -139,20 +139,18 @@ public class BinaryParser {
    *
    * @return An {@link UnsignedByteArray}.
    *
-   * @throws IllegalArgumentException if {@code bytesToRead} is larger than the number of bytes that remain. The
-   *                                  cursor does not move in that case.
+   * @throws IllegalArgumentException if {@code bytesToRead} is negative or larger than the number of bytes that
+   *                                  remain. The cursor does not move in that case.
    */
   public UnsignedByteArray read(int bytesToRead) {
+    if (bytesToRead < 0) {
+      throw new IllegalArgumentException("bytesToRead must not be negative, but was " + bytesToRead);
+    }
     int remainingBytes = remainingBytes();
     if (bytesToRead > remainingBytes) {
       throw new IllegalArgumentException(
         "tried to read " + bytesToRead + " byte(s) but only " + remainingBytes + " remain"
       );
-    }
-    if (bytesToRead <= 0) {
-      // Nothing to read. A negative length has always read nothing; without this check, `substring` below would
-      // throw for one.
-      return UnsignedByteArray.empty();
     }
     // `fromHex` allocates each `UnsignedByte` exactly once. Building a `List` here and handing it to the public
     // `UnsignedByteArray` constructor would allocate every byte twice, because that constructor defensively copies.

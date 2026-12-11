@@ -366,15 +366,26 @@ class BinaryParserTest {
   }
 
   @Test
-  void readOfZeroOrFewerBytesReturnsEmptyAndDoesNotMoveCursor() {
+  void readOfZeroBytesReturnsEmptyAndDoesNotMoveCursor() {
     BinaryParser parser = new BinaryParser("AB");
     assertThat(parser.read(0).length()).isZero();
-    assertThat(parser.read(-1).length()).isZero();
     assertThat(parser.read(1).hexValue()).isEqualTo("AB");
 
     // Still empty, not an exception, with the cursor at the end of the buffer.
     assertThat(parser.read(0).length()).isZero();
-    assertThat(parser.read(-1).length()).isZero();
+  }
+
+  @Test
+  void readNegativeThrowsAndLeavesCursorUnchanged() {
+    BinaryParser parser = new BinaryParser("0011");
+    parser.skip(1);
+    assertThatThrownBy(() -> parser.read(-1))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("bytesToRead must not be negative, but was -1");
+    assertThat(parser.read(1).hexValue()).isEqualTo("11");
+
+    // The same at the end of the buffer.
+    assertThatThrownBy(() -> parser.read(-1)).isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test

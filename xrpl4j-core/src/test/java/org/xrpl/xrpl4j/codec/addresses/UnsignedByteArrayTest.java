@@ -304,6 +304,16 @@ public class UnsignedByteArrayTest {
   }
 
   @Test
+  void destroyingParentDoesNotDestroySlice() {
+    UnsignedByteArray parent = UnsignedByteArray.of(new byte[] {0, 8, 9, 1});
+    UnsignedByteArray slice = parent.slice(1, 3);
+
+    parent.destroy();
+    assertThat(slice.hexValue()).isEqualTo("0809");
+    assertThat(slice.isDestroyed()).isFalse();
+  }
+
+  @Test
   void reverseDoesNotAliasSource() {
     UnsignedByteArray source = UnsignedByteArray.of(new byte[] {1, 2});
     UnsignedByteArray reversed = source.reverse();

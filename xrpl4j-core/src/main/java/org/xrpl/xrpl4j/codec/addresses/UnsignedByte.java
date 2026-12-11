@@ -87,20 +87,26 @@ public class UnsignedByte implements Destroyable {
   }
 
   /**
-   * Construct an {@link UnsignedByte} from the first two characters of a hexadecimal {@link String}.
+   * Construct an {@link UnsignedByte} from a hexadecimal {@link String} of exactly two characters.
    *
    * <p>Only the ASCII characters {@code 0-9}, {@code a-f} and {@code A-F} are accepted. Other characters that
    * {@link Character#digit(char, int)} treats as digits (e.g., fullwidth or Arabic-Indic digits) are rejected, so that
    * exactly one {@link String} (ignoring case) decodes to any given byte.
    *
-   * @param hex A hexadecimal encoded {@link String}.
+   * @param hex A hexadecimal encoded {@link String} that is exactly two characters long.
    *
    * @return An {@link UnsignedByte}.
    *
-   * @throws NumberFormatException if either of the first two characters is not an ASCII hexadecimal digit.
+   * @throws NumberFormatException if {@code hex} is not exactly two characters long, or if either character is not an
+   *                               ASCII hexadecimal digit.
    */
   public static UnsignedByte of(final String hex) {
     Objects.requireNonNull(hex);
+    if (hex.length() != 2) {
+      // One byte is exactly two hex digits. Reading only the first two characters of a longer input would silently
+      // ignore the rest. The input is deliberately left out of the message: it may be secret key material.
+      throw new NumberFormatException("Hex must be exactly 2 characters long, but was " + hex.length() + ".");
+    }
     final int highBits = hexDigit(hex.charAt(0)); // <-- first character: the upper 4 bits of the byte.
     final int lowBits = hexDigit(hex.charAt(1)); // <-- second character: the lower 4 bits of the byte.
     // Shifting left by 4 moves `highBits` into the upper half of the byte (the same as multiplying by 16), leaving the

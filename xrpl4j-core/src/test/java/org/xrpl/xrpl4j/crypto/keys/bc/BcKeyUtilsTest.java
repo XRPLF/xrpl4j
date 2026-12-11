@@ -21,6 +21,7 @@ package org.xrpl.xrpl4j.crypto.keys.bc;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.common.io.BaseEncoding;
 import org.bouncycastle.crypto.params.ECPrivateKeyParameters;
@@ -136,6 +137,34 @@ class BcKeyUtilsTest {
     // To Public Key
     PublicKey publicKey = BcKeyUtils.toPublicKey(edPrivateKey);
     assertThat(publicKey.base16Value()).isEqualTo("ED" + ED_PUBLIC_KEY_HEX);
+  }
+
+  ///////////////////
+  // Off-curve secp256k1 public keys (https://github.com/XRPLF/xrpl4j/issues/726)
+  ///////////////////
+
+  // The secp256k1 field prime `p`.
+  private static final String SECP256K1_FIELD_PRIME_HEX =
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F";
+
+  @Test
+  void toEcPublicKeyParametersWithCompressedPointNotOnCurve() {
+    // x = 5 has no corresponding y on secp256k1, because 5^3 + 7 = 132 is not a quadratic residue mod p.
+    final String xHex = "0000000000000000000000000000000000000000000000000000000000000005";
+
+    assertThatThrownBy(() -> BcKeyUtils.toEcPublicKeyParameters(PublicKey.fromBase16EncodedPublicKey("02" + xHex)))
+      .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> BcKeyUtils.toEcPublicKeyParameters(PublicKey.fromBase16EncodedPublicKey("03" + xHex)))
+      .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void toEcPublicKeyParametersWithCompressedCoordinateOutsideField() {
+    // An x-coordinate equal to the field prime is not a field element.
+    PublicKey publicKey = PublicKey.fromBase16EncodedPublicKey("02" + SECP256K1_FIELD_PRIME_HEX);
+
+    assertThatThrownBy(() -> BcKeyUtils.toEcPublicKeyParameters(publicKey))
+      .isInstanceOf(IllegalArgumentException.class);
   }
 
 }

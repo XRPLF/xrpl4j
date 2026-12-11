@@ -88,15 +88,6 @@ public class TransactionTypeTests {
     assertThat(TransactionType.AMM_VOTE.value()).isEqualTo("AMMVote");
     assertThat(TransactionType.AMM_WITHDRAW.value()).isEqualTo("AMMWithdraw");
     assertThat(TransactionType.AMM_DELETE.value()).isEqualTo("AMMDelete");
-    assertThat(TransactionType.XCHAIN_ACCOUNT_CREATE_COMMIT.value()).isEqualTo("XChainAccountCreateCommit");
-    assertThat(TransactionType.XCHAIN_ADD_ACCOUNT_CREATE_ATTESTATION.value())
-      .isEqualTo("XChainAddAccountCreateAttestation");
-    assertThat(TransactionType.XCHAIN_ADD_CLAIM_ATTESTATION.value()).isEqualTo("XChainAddClaimAttestation");
-    assertThat(TransactionType.XCHAIN_CLAIM.value()).isEqualTo("XChainClaim");
-    assertThat(TransactionType.XCHAIN_COMMIT.value()).isEqualTo("XChainCommit");
-    assertThat(TransactionType.XCHAIN_CREATE_BRIDGE.value()).isEqualTo("XChainCreateBridge");
-    assertThat(TransactionType.XCHAIN_CREATE_CLAIM_ID.value()).isEqualTo("XChainCreateClaimID");
-    assertThat(TransactionType.XCHAIN_MODIFY_BRIDGE.value()).isEqualTo("XChainModifyBridge");
     assertThat(TransactionType.NFTOKEN_MODIFY.value()).isEqualTo("NFTokenModify");
     assertThat(TransactionType.UNKNOWN.value()).isEqualTo("Unknown");
   }

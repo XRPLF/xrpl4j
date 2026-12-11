@@ -26,7 +26,6 @@ import org.xrpl.xrpl4j.crypto.keys.PrivateKey;
 import org.xrpl.xrpl4j.crypto.keys.PrivateKeyable;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.model.client.channels.UnsignedClaim;
-import org.xrpl.xrpl4j.model.ledger.Attestation;
 import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.Batch;
 import org.xrpl.xrpl4j.model.transactions.LoanSet;
@@ -98,11 +97,6 @@ public abstract class AbstractSignatureService<P extends PrivateKeyable> impleme
   @Override
   public <T extends Transaction> SingleSignedTransaction<T> sign(final P privateKeyable, final T transaction) {
     return this.abstractTransactionSigner.sign(privateKeyable, transaction);
-  }
-
-  @Override
-  public Signature sign(final P privateKeyable, final Attestation attestation) {
-    return this.abstractTransactionSigner.sign(privateKeyable, attestation);
   }
 
   @Override

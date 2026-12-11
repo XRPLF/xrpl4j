@@ -13,8 +13,6 @@ import org.xrpl.xrpl4j.model.transactions.DidData;
 import org.xrpl.xrpl4j.model.transactions.DidDocument;
 import org.xrpl.xrpl4j.model.transactions.DidUri;
 import org.xrpl.xrpl4j.model.transactions.Hash256;
-import org.xrpl.xrpl4j.model.transactions.XChainBridge;
-import org.xrpl.xrpl4j.model.transactions.XChainCount;
 
 import java.util.List;
 import java.util.Optional;

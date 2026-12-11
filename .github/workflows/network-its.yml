@@ -26,13 +26,12 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: '8'
-          cache: 'maven'
       - name: Build
-        run: mvn clean install -Dmaven.javadoc.skip=true -DuseDevnet
+        run: mvn -e clean install -Dmaven.javadoc.skip=true -DuseDevnet
 
   build_testnet_reporting_its:
     runs-on: ubuntu-latest
@@ -41,13 +40,12 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: '8'
-          cache: 'maven'
       - name: Build
-        run: mvn clean install -Dmaven.javadoc.skip=true -DuseTestnet
+        run: mvn -e clean install -Dmaven.javadoc.skip=true -DuseTestnet
 
   build_testnet_clio_its:
     runs-on: ubuntu-latest
@@ -56,18 +54,17 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 26; required for Clio's TLS certificates to be honored by ITs
       - name: Set up JDK 26
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: '26'
-          cache: 'maven'
       - name: Build
         # -DuseClioTestnet routes the main IT suite (via AbstractIT) to the Clio testnet node.
         # -DuseClioMainnet is independent: it routes mainnet-specific tests (AccountTransactionsIT,
         # LedgerResultIT) to the Clio mainnet node. The two flags are evaluated by separate factory
         # methods and do not conflict. See https://github.com/XRPLF/xrpl4j/issues/789 for a ticket
         # that detangles this.
-        run: mvn clean install -Dmaven.javadoc.skip=true -DuseClioTestnet -DuseClioMainnet
+        run: mvn -e clean install -Dmaven.javadoc.skip=true -DuseClioTestnet -DuseClioMainnet
 
   # Runs the confidential MPT ITs (mpt-crypto native libraries, loaded via JNA) on the platforms
   # that cannot run a local xrpld container: ARM macOS runners cannot run Docker at all, and
@@ -94,15 +91,14 @@ jobs:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
       - name: Set up JDK ${{ matrix.java }}
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
-          cache: 'maven'
       - name: Build and run unit tests
-        run: mvn clean install -DskipITs -Dmaven.javadoc.skip=true
+        run: mvn -e clean install -DskipITs -Dmaven.javadoc.skip=true
       - name: Run Confidential MPT ITs
-        run: mvn -pl xrpl4j-integration-tests verify -Dit.test='Confidential*IT' -Dfailsafe.failIfNoSpecifiedTests=true -DuseDevnet -Dmaven.javadoc.skip=true
+        run: mvn -e -pl xrpl4j-integration-tests verify -Dit.test='Confidential*IT' -Dfailsafe.failIfNoSpecifiedTests=true -DuseDevnet -Dmaven.javadoc.skip=true
 
   # Files (or updates) a GitHub issue when a scheduled run fails. Manual runs are excluded: whoever
   # pressed the button is already watching the result, and may be running an unmerged branch.

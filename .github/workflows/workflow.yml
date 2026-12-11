@@ -70,11 +70,10 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: '8'
-          cache: 'maven'
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -82,7 +81,7 @@ jobs:
           username: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           token: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
       - name: Build
-        run: mvn clean install
+        run: mvn -e clean install
       - name: Upload unit coverage to Codecov
         uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
         with:
@@ -112,11 +111,10 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'semeru'
           java-version: '8'
-          cache: 'maven'
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -124,7 +122,7 @@ jobs:
           username: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           token: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
       - name: Build
-        run: mvn clean install
+        run: mvn -e clean install
 
   build_jdk_zulu_8:
     needs: resolve_xrpld_image
@@ -136,11 +134,10 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 8
       - name: Set up JDK 8
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'zulu'
           java-version: '8'
-          cache: 'maven'
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -148,7 +145,7 @@ jobs:
           username: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           token: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
       - name: Build
-        run: mvn clean install
+        run: mvn -e clean install
 
   build_jdk_temurin_other:
     needs: resolve_xrpld_image
@@ -156,6 +153,8 @@ jobs:
     env:
       XRPLD_DOCKER_IMAGE: ${{ needs.resolve_xrpld_image.outputs.image }}
     strategy:
+      # Let every JDK finish, so that one failed build does not hide the result of the others.
+      fail-fast: false
       matrix:
         # test against each major Java version (Java 8 built separately above for codecov upload)
         java: [ 11, 17, 21 ]
@@ -164,11 +163,10 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java version
       - name: Set up JDK ${{ matrix.java }}
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
-          cache: 'maven'
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -176,7 +174,7 @@ jobs:
           username: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           token: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
       - name: Build
-        run: mvn clean install -Dmaven.javadoc.skip=true
+        run: mvn -e clean install -Dmaven.javadoc.skip=true
 
   build_jdk_temurin_non_us:
     needs: resolve_xrpld_image
@@ -187,11 +185,10 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Temurin 21
       - name: Set up Temurin v21
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: 21
-          cache: 'maven'
       - name: Log in to private registry
         uses: ./.github/actions/xrpld-login
         with:
@@ -200,7 +197,7 @@ jobs:
           token: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
       # Maven install with JVM locale = de_DE
       - name: Build
-        run: mvn clean install -Dmaven.javadoc.skip=true -DargLine="-Duser.language=de -Duser.country=DE"
+        run: mvn -e clean install -Dmaven.javadoc.skip=true -DargLine="-Duser.language=de -Duser.country=DE"
 
   build_android:
     needs: resolve_xrpld_image
@@ -212,11 +209,10 @@ jobs:
       - uses: actions/checkout@v6
       # Set up Java 17
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: '21'
-          cache: 'maven'
       # Set up Android
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
@@ -227,7 +223,7 @@ jobs:
           username: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           token: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
       - name: Build
-        run: mvn clean install -Dmaven.javadoc.skip=true -Pandroid
+        run: mvn -e clean install -Dmaven.javadoc.skip=true -Pandroid
 
   # Verifies the mpt-crypto native libraries (loaded via JNA) on each platform we ship binaries for.
   build_confidential_native_its:
@@ -284,11 +280,10 @@ jobs:
       # Checks-out the repository under $GITHUB_WORKSPACE
       - uses: actions/checkout@v6
       - name: Set up JDK ${{ matrix.java }}
-        uses: actions/setup-java@v5
+        uses: ./.github/actions/setup-java
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.java }}
-          cache: 'maven'
       - name: Set up QEMU for amd64 emulation
         if: matrix.setup_qemu
         uses: docker/setup-qemu-action@v3
@@ -311,16 +306,16 @@ jobs:
           username: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           token: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
       - name: Build and run unit tests
-        run: mvn clean install -DskipITs -Dmaven.javadoc.skip=true
+        run: mvn -e clean install -DskipITs -Dmaven.javadoc.skip=true
       - name: Run Confidential MPT ITs
         if: matrix.network == 'local-rippled'
-        run: mvn -pl xrpl4j-integration-tests verify -Dit.test='Confidential*IT' -Dfailsafe.failIfNoSpecifiedTests=true ${{ matrix.it_flags }} -Dmaven.javadoc.skip=true
+        run: mvn -e -pl xrpl4j-integration-tests verify -Dit.test='Confidential*IT' -Dfailsafe.failIfNoSpecifiedTests=true ${{ matrix.it_flags }} -Dmaven.javadoc.skip=true
       # Only the linux-x86-64 leg (real native library against a local rippled Testcontainer, the most
       # deterministic environment) feeds the aggregate report - the other legs exist for cross-platform native
       # compatibility, not to generate additional coverage data.
       - name: Build aggregate coverage report including Confidential MPT ITs
         if: matrix.platform == 'linux-x86-64'
-        run: mvn -pl xrpl4j-coverage -am verify -DskipTests -DskipITs -Dmaven.javadoc.skip=true
+        run: mvn -e -pl xrpl4j-coverage -am verify -DskipTests -DskipITs -Dmaven.javadoc.skip=true
       - name: Upload confidential-mpt aggregate coverage to Codecov
         if: matrix.platform == 'linux-x86-64'
         uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5

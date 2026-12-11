@@ -257,7 +257,7 @@ class IssueDeserializerTest {
   }
 
   @Test
-  void testDeserializeXrpWithIssuerThrowsException() throws IOException {
+  void testDeserializeXrpWithIssuerIgnoresIssuer() throws IOException {
     // XRP should never have an issuer
     ObjectNode node = JsonNodeFactory.instance.objectNode();
     node.put("currency", "XRP");

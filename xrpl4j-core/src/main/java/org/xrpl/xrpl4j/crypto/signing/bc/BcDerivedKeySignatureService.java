@@ -105,8 +105,8 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
 
     this.commonBcSignatureService = new BcSignatureService(
       SignatureUtils.getInstance(),
-      new Ed25519Signer(),
-      new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+      Ed25519Signer::new,
+      () -> new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
     );
   }
 

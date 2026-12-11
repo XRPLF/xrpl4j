@@ -48,6 +48,8 @@ Version 7.0.0 introduces several breaking changes:
     throwing, and accepts only the canonical DER encoding of a signature.
 19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
     whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+20. **Binary codec accepts symbols in 3-character currency codes** — `CurrencyType` now allows the symbols
+    `<>(){}[]|?!@#$%^&*` that xrpld allows, so a code such as `$$$` encodes and decodes as 3 characters instead of hex.
 
 ## Breaking Changes
 
@@ -843,6 +845,38 @@ more care:
 ```java
 ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
 ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
+```
+
+### 20. Binary codec accepts symbols in 3-character currency codes
+
+xrpld allows a 3-character currency code to contain letters, digits, and the symbols `<>(){}[]|?!@#$%^&*`. The
+binary codec's `CurrencyType` previously allowed only letters and digits, so it could not encode a code such as
+`$$$`, and it decoded such a currency to its 40-character hex form. It now uses the same character set as xrpld.
+
+This changes two behaviors of `XrplBinaryCodec` and of anything built on it, such as transaction signing:
+
+- **Encoding:** a 3-character code that contains only allowed characters, such as `$$$` or `A&B`, is now encoded.
+  Previously it threw `IllegalArgumentException` with the message `Unsupported Currency representation: $$$`.
+  3-character codes containing any other character (for example a space, `.`, `-`, `~`, or a non-ASCII character)
+  are still rejected.
+- **Decoding:** a currency whose three code bytes are all in the allowed set now decodes to the 3-character code.
+  Previously a code containing a symbol decoded to 40 characters of hex. For example,
+  `0000000000000000000000002424240000000000` decoded to itself in v6 and decodes to `$$$` in v7. This matches the
+  currency code that xrpld reports for the same bytes.
+
+`XRP` is unchanged: the code `XRP` encodes to the all-zero native currency, and a non-native currency whose code
+bytes spell `XRP` still decodes to hex.
+
+**Migration:**
+
+No change is needed to encode currency codes. Code that decodes binary and compares a currency against the
+40-character hex form of a symbol code should compare against the 3-character code instead:
+
+```java
+String json = XrplBinaryCodec.getInstance().decode(hex);
+
+// Before (v6.x.x): "currency" : "0000000000000000000000002424240000000000"
+// After (v7.0.0):  "currency" : "$$$"
 ```
 
 ## Backward Compatibility

@@ -35,7 +35,11 @@ import java.util.regex.Pattern;
 @SuppressWarnings("AbbreviationAsWordInName")
 public class CurrencyType extends Hash160Type {
 
-  private static final Pattern ISO_REGEX = Pattern.compile("^[a-zA-Z0-9]{3}$");
+  /**
+   * Matches the 3-character currency codes that xrpld accepts: letters, digits and the symbols
+   * {@code <>(){}[]|?!@#$%^&*}. This mirrors {@code kIsoCharSet} in xrpld's {@code UintTypes.cpp}.
+   */
+  private static final Pattern ISO_REGEX = Pattern.compile("^[a-zA-Z0-9<>(){}\\[\\]|?!@#$%^&*]{3}$");
 
   private final Optional<String> iso;
 

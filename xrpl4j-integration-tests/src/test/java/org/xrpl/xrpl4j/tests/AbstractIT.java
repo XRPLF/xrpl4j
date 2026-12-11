@@ -1080,8 +1080,8 @@ public abstract class AbstractIT {
    */
   protected void logSubmitResult(final SubmitMultiSignedResult<? extends Transaction> submitMultiSignedResult) {
     final Class<? extends Transaction> transactionClass
-      = submitMultiSignedResult.transaction().transaction().getClass();
-    final String hash = submitMultiSignedResult.transaction().hash().value();
+      = submitMultiSignedResult.transactionResult().transaction().getClass();
+    final String hash = submitMultiSignedResult.transactionResult().hash().value();
     this.logSubmitResultHelper(transactionClass, submitMultiSignedResult.engineResult(), hash, "");
   }
 

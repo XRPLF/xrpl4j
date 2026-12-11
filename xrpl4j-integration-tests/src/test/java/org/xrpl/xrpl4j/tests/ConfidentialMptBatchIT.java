@@ -451,7 +451,7 @@ public class ConfidentialMptBatchIT extends AbstractConfidentialMptIT {
 
     final SubmitMultiSignedResult<Batch> result = xrplClient.submitMultisigned(multiSigned);
     assertThat(result.engineResult()).isEqualTo("tesSUCCESS");
-    this.scanForResult(() -> this.getValidatedTransaction(result.transaction().hash(), Batch.class));
+    this.scanForResult(() -> this.getValidatedTransaction(result.transactionResult().hash(), Batch.class));
 
     assertThat(spendable(alice, issuance)).isEqualTo(UnsignedLong.valueOf(70));
     assertThat(spendable(bob, issuance)).isEqualTo(UnsignedLong.valueOf(60));

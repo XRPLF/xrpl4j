@@ -48,6 +48,8 @@ Version 7.0.0 introduces several breaking changes:
     throwing, and accepts only the canonical DER encoding of a signature.
 19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
     whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+21. **`SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`** — the accessor and its builder method
+    are renamed to match `SubmitResult`; the JSON property is still `tx_json`.
 
 ## Breaking Changes
 
@@ -844,6 +846,32 @@ more care:
 ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
 ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
 ```
+
+### 21. `SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`
+
+`SubmitMultiSignedResult.transaction()` returns a `TransactionResult<TxnType>`, not a `Transaction`, so it has been
+renamed to `transactionResult()`. This matches the equivalent accessor on `SubmitResult`. The builder method on
+`ImmutableSubmitMultiSignedResult.Builder` is renamed the same way. There is no deprecated `transaction()` alias.
+
+The JSON property is unchanged: the value is still read from and written to `tx_json`, so the `submit_multisigned`
+response from xrpld deserializes exactly as before.
+
+**Migration:**
+
+```java
+SubmitMultiSignedResult<Payment> result = xrplClient.submitMultisigned(multiSignedPayment);
+
+// Before (v6.x.x):
+Hash256 hash = result.transaction().hash();
+Payment payment = result.transaction().transaction();
+
+// After (v7.0.0):
+Hash256 hash = result.transactionResult().hash();
+Payment payment = result.transactionResult().transaction();
+```
+
+Code that builds a `SubmitMultiSignedResult` directly (for example, in a test) must call
+`.transactionResult(...)` on the builder instead of `.transaction(...)`.
 
 ## Backward Compatibility
 

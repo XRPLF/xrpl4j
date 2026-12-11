@@ -37,7 +37,16 @@ Version 7.0.0 introduces several breaking changes:
     `MismatchedInputException` instead of being coerced.
 14. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
     `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
-15. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
+15. **`Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler** — two-argument calls no
+    longer compile.
+16. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
+    `IllegalArgumentException` instead of failing with `StringIndexOutOfBoundsException` or moving the cursor out of
+    range.
+17. **`PrivateKey` rejects out-of-range secp256k1 keys** — constructing a secp256k1 `PrivateKey` from zero or from a
+    value at or above the curve order throws `IllegalArgumentException`.
+18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
+    throwing, and accepts only the canonical DER encoding of a signature.
+19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
     whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
 
 ## Breaking Changes
@@ -625,7 +634,180 @@ try {
 Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
 should also switch to `IllegalArgumentException`.
 
-### 15. Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed
+### 15. `Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler
+
+`Permission` (introduced in `6.1.0-rc.2`, `@Beta`) gains a third concrete subtype, `UnknownPermission`, which holds a
+`PermissionValue` string that xrpl4j does not recognize as either a `TransactionType` or a `GranularPermission`.
+`PermissionDeserializer` now falls back to `UnknownPermission` instead of throwing an `IllegalArgumentException`, so a
+`DelegateSet` transaction or `Delegate` ledger object that references a transaction type newer than the xrpl4j model
+no longer makes the enclosing transaction or metadata unparseable. `PermissionSerializer` writes the raw value back
+unchanged.
+
+To make that third case exhaustive, `Permission.handle()` and `Permission.map()` now require a third `Consumer` or
+`Function` for `UnknownPermission`. Two-argument calls no longer compile.
+
+**Migration:**
+
+```java
+// Before (v6.1.0-rc.2)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value()
+);
+
+// After (v7.0.0)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ },
+  unknownPermission -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value(),
+  unknownPermission -> unknownPermission.value()
+);
+```
+
+If you previously caught the deserialization exception to detect an unrecognized permission, dispatch on
+`UnknownPermission` instead. Note that `DelegateSet` still rejects an `UnknownPermission` whose value parses as an
+integer, so an unknown permission cannot be used to encode a numeric permission code that bypasses the name-based
+validation.
+
+### 16. `BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer
+
+`BinaryParser.peek()` previously had no bounds check. With the cursor at the end of the buffer it threw a
+`StringIndexOutOfBoundsException` from `String.substring()`. It now throws `IllegalArgumentException`:
+
+```
+tried to peek 1 byte(s) but only 0 remain
+```
+
+Two types peek while decoding, so this is the exception that truncated input now produces at those points:
+
+- `AmountType.fromParser` peeks the first byte of an amount. An `Amount`-typed field header with no value after it
+  ends up here.
+- `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
+
+Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
+described in section 10; follow `getCause()` to reach it.
+
+`BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
+past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
+cases and leaves the cursor where it was:
+
+```
+tried to skip <bytesToSkip> byte(s) but only <remainingBytes> remain
+bytesToSkip must not be negative, but was <bytesToSkip>
+```
+
+Skipping exactly to the end of the buffer is still allowed, and so is `skip(0)`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.peek();
+} catch (StringIndexOutOfBoundsException e) {
+  // handle truncated input
+}
+
+// After (v7.0.0):
+try {
+  parser.peek();
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
+```
+
+Code that used `skip` with a negative argument to rewind the parser has no replacement; build a new `BinaryParser`
+over the same hex instead. Code that skipped past the end and relied on a later `read` to fail should expect the
+`IllegalArgumentException` from `skip` itself.
+
+### 17. `PrivateKey` rejects out-of-range secp256k1 keys
+
+A secp256k1 private key is a scalar in the range `[1, N-1]`, where `N` is the order of the curve
+(`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`). `PrivateKey` previously accepted any 32 bytes
+for a secp256k1 key and left the range check to whichever signing or key-derivation code later consumed the key.
+`PrivateKey.fromNaturalBytes()`, `PrivateKey.fromPrefixedBytes()`, and the deprecated `PrivateKey.of()` now throw
+`IllegalArgumentException` when the key type is secp256k1 and the value is zero or is greater than or equal to `N`:
+
+```
+secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve.
+```
+
+ed25519 keys are unaffected, because every 32-byte value is a valid ed25519 private key. Keys derived from a `Seed`
+are always in range, so this only affects callers that supply raw secp256k1 key bytes.
+
+**Migration:**
+
+No change is needed for valid keys. Code that builds a secp256k1 `PrivateKey` from untrusted or placeholder bytes
+(for example, an all-zero or all-`0xFF` value in a test fixture) must supply an in-range value, or handle the
+exception:
+
+```java
+// Before (v6.x.x): succeeds, and fails later (or not at all) when the key is used.
+PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+
+// After (v7.0.0):
+try {
+  PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+} catch (IllegalArgumentException e) {
+  // handle an invalid secp256k1 private key
+}
+```
+
+### 18. secp256k1 signature verification returns `false` for malformed or non-canonical signatures
+
+Verifying a secp256k1 signature through `BcSignatureService` or `BcDerivedKeySignatureService` (`verify()` and
+`verifyMultiSigned()`) previously threw an unchecked exception for most invalid signature encodings. Which
+exception depended on the bytes: `IllegalArgumentException` for a well-formed but non-canonical signature (for
+example a high-S value), and `ClassCastException`, `ArrayIndexOutOfBoundsException`, `NullPointerException`, or a
+`RuntimeException` wrapping an `IOException` for bytes that are not a DER signature at all. All of these now
+return `false`.
+
+For `verifyMultiSigned()`, this means one signer with an unparseable signature no longer makes the whole call
+throw. That signer is counted as invalid, and the result depends on whether the remaining signers meet
+`minSigners`.
+
+Verification is also stricter about the encoding. A signature is accepted only if its bytes are the single
+canonical DER encoding of `r` and `s`, which is the rule xrpld applies. Previously, a valid `r` and `s` wrapped
+in a different encoding verified as `true`: trailing bytes after the SEQUENCE, a long-form length, extra elements
+after `s`, or an `r` or `s` missing its leading `0x00` byte. xrpld rejects all of these, and `verify()` now
+returns `false` for them.
+
+Signing is unchanged, and Ed25519 verification already returned `false` for malformed signatures.
+
+`EcDsaSignature.fromDer(byte[])` follows the same rules. It never returns `null` (it used to for a SEQUENCE
+whose elements were not INTEGERs) and throws `IllegalArgumentException` for every input that is not a canonical
+DER signature, in place of the mix of exception types listed above.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+boolean valid;
+try {
+  valid = signatureService.verify(signer, transaction);
+} catch (IllegalArgumentException e) {
+  valid = false; // non-canonical signature
+}
+
+// After (v7.0.0):
+boolean valid = signatureService.verify(signer, transaction);
+```
+
+Code that relied on the exception to tell a non-canonical signature apart from a signature that does not match
+should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
+message naming the rule that failed.
+
+### 19. Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed
 
 The deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` constants have been removed. Use
 `BcKeyUtils.PARAMS` (an `ECDomainParameters`) instead. The rest of the `Secp256k1` interface (`SECP256K1_PREFIX`,

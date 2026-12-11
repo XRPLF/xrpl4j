@@ -33,7 +33,10 @@ import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.codec.addresses.KeyType;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.crypto.TestConstants;
+import org.xrpl.xrpl4j.crypto.keys.bc.BcKeyUtils;
 import org.xrpl.xrpl4j.crypto.signing.bc.Secp256k1;
+
+import java.math.BigInteger;
 
 /**
  * Unit tests for {@link PrivateKey}.
@@ -289,6 +292,68 @@ class PrivateKeyTest {
   }
 
   ///////////////////
+  // secp256k1 scalar range (#744)
+  ///////////////////
+
+  private static final String SECP256K1_N_HEX = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141";
+  private static final String SECP256K1_N_MINUS_1_HEX =
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364140";
+  private static final String SECP256K1_N_PLUS_1_HEX =
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364142";
+  private static final String ZERO_HEX = "0000000000000000000000000000000000000000000000000000000000000000";
+  private static final String ONE_HEX = "0000000000000000000000000000000000000000000000000000000000000001";
+  private static final String MAX_HEX = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF";
+  private static final String SCALAR_RANGE_ERROR =
+    "secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve.";
+
+  @Test
+  void testSecp256k1NConstantMatchesCurveOrder() {
+    assertThat(new BigInteger(SECP256K1_N_HEX, 16)).isEqualTo(BcKeyUtils.PARAMS.getN());
+  }
+
+  @Test
+  void testEcFromNaturalBytesWithScalarOutOfRange() {
+    for (String hex : new String[] {ZERO_HEX, SECP256K1_N_HEX, SECP256K1_N_PLUS_1_HEX, MAX_HEX}) {
+      IllegalArgumentException exception = assertThrows(
+        IllegalArgumentException.class,
+        () -> PrivateKey.fromNaturalBytes(UnsignedByteArray.fromHex(hex), KeyType.SECP256K1),
+        hex
+      );
+      assertThat(exception.getMessage()).isEqualTo(SCALAR_RANGE_ERROR);
+    }
+  }
+
+  @Test
+  void testEcFromPrefixedBytesWithScalarOutOfRange() {
+    for (String hex : new String[] {ZERO_HEX, SECP256K1_N_HEX, SECP256K1_N_PLUS_1_HEX, MAX_HEX}) {
+      IllegalArgumentException exception = assertThrows(
+        IllegalArgumentException.class,
+        () -> PrivateKey.fromPrefixedBytes(UnsignedByteArray.fromHex("00" + hex)),
+        hex
+      );
+      assertThat(exception.getMessage()).isEqualTo(SCALAR_RANGE_ERROR);
+    }
+  }
+
+  @Test
+  void testEcFromNaturalBytesWithScalarAtRangeBoundaries() {
+    for (String hex : new String[] {ONE_HEX, SECP256K1_N_MINUS_1_HEX}) {
+      PrivateKey privateKey = PrivateKey.fromNaturalBytes(UnsignedByteArray.fromHex(hex), KeyType.SECP256K1);
+      assertThat(privateKey.naturalBytes().hexValue()).isEqualTo(hex);
+      assertThat(PrivateKey.fromPrefixedBytes(UnsignedByteArray.fromHex("00" + hex))).isEqualTo(privateKey);
+    }
+  }
+
+  @Test
+  void testEdFromNaturalBytesIsNotSubjectToSecp256k1ScalarRange() {
+    // Any 32 bytes are a valid ed25519 private key (the scalar is derived by hashing and clamping).
+    for (String hex : new String[] {ZERO_HEX, SECP256K1_N_HEX, MAX_HEX}) {
+      PrivateKey privateKey = PrivateKey.fromNaturalBytes(UnsignedByteArray.fromHex(hex), KeyType.ED25519);
+      assertThat(privateKey.naturalBytes().hexValue()).isEqualTo(hex);
+    }
+  }
+
+  ///////////////////
   // Constants
   ///////////////////
 
@@ -433,14 +498,15 @@ class PrivateKeyTest {
    */
   @Test
   void testImmutability() {
-    // Never changes, used to compare later in this test.
+    // Never changes, used to compare later in this test. Note: this value is below the order of the secp256k1 curve, so
+    // it is a valid private key for both key types.
     final UnsignedByteArray controlBytes = UnsignedByteArray.of(
-      BaseEncoding.base16().decode("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF")
+      BaseEncoding.base16().decode("EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE")
     );
     Preconditions.checkArgument(controlBytes.length() == 32); // <-- Start from a known value.
 
     UnsignedByteArray bytes32 = UnsignedByteArray.of(
-      BaseEncoding.base16().decode("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF")
+      BaseEncoding.base16().decode("EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE")
     );
     Preconditions.checkArgument(bytes32.length() == 32); // <-- Start from a known value.
     Preconditions.checkArgument(bytes32.equals(controlBytes));

@@ -19,7 +19,7 @@ jobs:
         id: resolve
         env:
           IMAGE_CONFIG_FILE: .github/xrpld-image.env
-          DEFAULT_IMAGE: rippleci/xrpld:develop
+          DEFAULT_IMAGE: xrplf/xrpld:develop
           PRIVATE_IMAGE_REPO: registry.gitlab.com/ripple/xrpledger/xrpld_package_deploy/xrpld-private
           GITLAB_REGISTRY_USERNAME: ${{ vars.GITLAB_REGISTRY_USERNAME }}
           GITLAB_REGISTRY_TOKEN: ${{ secrets.GITLAB_REGISTRY_TOKEN }}
@@ -244,7 +244,7 @@ jobs:
             java: '8'
             network: local-rippled
             it_flags: ''
-          # The rippleci/xrpld image is published for linux/amd64 only, so the ARM Linux runner
+          # The xrplf/xrpld image is published for linux/amd64 only, so the ARM Linux runner
           # registers QEMU binfmt handlers to run the amd64 rippled container under emulation.
           - os: ubuntu-24.04-arm
             platform: linux-aarch64
@@ -262,18 +262,18 @@ jobs:
             setup_docker_via_colima: true
           # ARM macOS runners cannot run Docker at all (Apple's Virtualization Framework does not
           # support nested virtualization), and Windows runners cannot run Linux containers, so
-          # these platforms run the confidential MPT ITs against Devnet instead of a local rippled.
+          # these platforms have no local xrpld to run the confidential MPT ITs against. Here they
+          # only build and run the unit tests; their ITs run against Devnet on a schedule instead
+          # (see network-its.yml), so that a live network never gates a push or pull request.
           # Temurin doesn't ship JDK 8 for macOS ARM64, so we use JDK 11 there.
           - os: macos-15
             platform: darwin-aarch64
             java: '11'
-            network: devnet
-            it_flags: '-DuseDevnet'
+            network: unit-tests-only
           - os: windows-latest
             platform: win32-x86-64
             java: '8'
-            network: devnet
-            it_flags: '-DuseDevnet'
+            network: unit-tests-only
     runs-on: ${{ matrix.os }}
     env:
       XRPLD_DOCKER_IMAGE: ${{ needs.resolve_xrpld_image.outputs.image }}
@@ -313,6 +313,7 @@ jobs:
       - name: Build and run unit tests
         run: mvn clean install -DskipITs -Dmaven.javadoc.skip=true
       - name: Run Confidential MPT ITs
+        if: matrix.network == 'local-rippled'
         run: mvn -pl xrpl4j-integration-tests verify -Dit.test='Confidential*IT' -Dfailsafe.failIfNoSpecifiedTests=true ${{ matrix.it_flags }} -Dmaven.javadoc.skip=true
       # Only the linux-x86-64 leg (real native library against a local rippled Testcontainer, the most
       # deterministic environment) feeds the aggregate report - the other legs exist for cross-platform native
@@ -329,53 +330,3 @@ jobs:
           flags: aggregate
           disable_search: true
           fail_ci_if_error: false
-
-  build_devnet_its:
-    runs-on: ubuntu-latest
-    steps:
-      # Checks-out the repository under $GITHUB_WORKSPACE
-      - uses: actions/checkout@v6
-      # Set up Java 8
-      - name: Set up JDK 8
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '8'
-          cache: 'maven'
-      - name: Build
-        run: mvn clean install -Dmaven.javadoc.skip=true -DuseDevnet
-
-  build_testnet_reporting_its:
-    runs-on: ubuntu-latest
-    steps:
-      # Checks-out the repository under $GITHUB_WORKSPACE
-      - uses: actions/checkout@v6
-      # Set up Java 8
-      - name: Set up JDK 8
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '8'
-          cache: 'maven' # setup-java v4 includes maven caching
-      - name: Build
-        run: mvn clean install -Dmaven.javadoc.skip=true -DuseTestnet
-
-  build_testnet_clio_its:
-    runs-on: ubuntu-latest
-    steps:
-      # Checks-out the repository under $GITHUB_WORKSPACE
-      - uses: actions/checkout@v6
-      # Set up Java 26; required for Clio's TLS certificates to be honored by ITs
-      - name: Set up JDK 26
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '26'
-          cache: 'maven'
-      - name: Build
-        # -DuseClioTestnet routes the main IT suite (via AbstractIT) to the Clio testnet node.
-        # -DuseClioMainnet is independent: it routes mainnet-specific tests (AccountTransactionsIT,
-        # LedgerResultIT) to the Clio mainnet node. The two flags are evaluated by separate factory
-        # methods and do not conflict. See https://github.com/XRPLF/xrpl4j/issues/789 for a ticket
-        # that detangles this.
-        run: mvn clean install -Dmaven.javadoc.skip=true -DuseClioTestnet -DuseClioMainnet

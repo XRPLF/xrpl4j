@@ -46,10 +46,12 @@ Version 7.0.0 introduces several breaking changes:
     value at or above the curve order throws `IllegalArgumentException`.
 18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
     throwing, and accepts only the canonical DER encoding of a signature.
-19. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
+19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
+    whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+20. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
     copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
     `getUnsignedBytes()` returns a read-only view.
-20. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
+21. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
     `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
     `A-F`.
 
@@ -814,7 +816,45 @@ Code that relied on the exception to tell a non-canonical signature apart from a
 should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
 message naming the rule that failed.
 
-### 19. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
+### 19. Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed
+
+The deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` constants have been removed. Use
+`BcKeyUtils.PARAMS` (an `ECDomainParameters`) instead. The rest of the `Secp256k1` interface (`SECP256K1_PREFIX`,
+`toUnsignedByteArray()`, and `withZeroPrefixPadding()`) is unchanged.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+ECDomainParameters params = Secp256k1.EC_DOMAIN_PARAMETERS;
+X9ECParameters x9Params = Secp256k1.EC_PARAMETERS;
+
+// After (v7.0.0)
+ECDomainParameters params = BcKeyUtils.PARAMS;
+X9ECParameters x9Params = CustomNamedCurves.getByName("secp256k1"); // only if an X9ECParameters is really needed
+```
+
+The replacement is not the same curve object type. The removed constants were built from BouncyCastle's
+`SECNamedCurves`, whose `getCurve()` returns a generic `ECCurve.Fp` (`BigInteger` field arithmetic).
+`BcKeyUtils.PARAMS` uses BouncyCastle's `SecP256K1Curve` (fixed-limb field arithmetic), which is faster and is the
+curve on which BouncyCastle's constant-time scalar multiplication has value-independent timing. Seed-based secp256k1
+key derivation in `Seed` now runs on this curve too.
+
+The two curves describe the same group, so derived keys, addresses, signatures, and point encodings are identical, and
+`ECCurve.equals()` / `ECPoint.equals()` return `true` across them. Most callers only need the rename. Two patterns need
+more care:
+
+- `SecP256K1Curve` extends `ECCurve.AbstractFp`, not `ECCurve.Fp`, so casting `BcKeyUtils.PARAMS.getCurve()` to
+  `ECCurve.Fp` throws `ClassCastException`.
+- `ECPoint.add()` and `ECPoint.subtract()` throw `ClassCastException` when one point comes from `BcKeyUtils.PARAMS` and
+  the other from a generic curve such as `SECNamedCurves.getByName("secp256k1")`. Import the foreign point first:
+
+```java
+ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
+ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
+```
+
+### 20. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
 
 `UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
 given, so destroying one array could zero bytes that another array, or a shared constant such as
@@ -869,7 +909,7 @@ bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
 bytes.append(UnsignedByte.of(0x01));
 ```
 
-### 20. Hex parsing accepts only ASCII hex digits
+### 21. Hex parsing accepts only ASCII hex digits
 
 `UnsignedByte.of(String)` parsed each digit with `BigInteger`, which accepts every character that Unicode classifies as
 a digit, such as fullwidth `Ａ` (U+FF21) and Arabic-Indic `٣` (U+0663). `UnsignedByteArray.fromHex()` also upper-cased

@@ -21,15 +21,22 @@ package org.xrpl.xrpl4j.crypto.keys.bc;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
 
 import com.google.common.io.BaseEncoding;
 import org.bouncycastle.crypto.params.ECPrivateKeyParameters;
 import org.bouncycastle.crypto.params.ECPublicKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
+import org.bouncycastle.math.ec.ECAlgorithms;
 import org.bouncycastle.math.ec.ECPoint;
+import org.bouncycastle.math.ec.custom.sec.SecP256K1Curve;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import org.xrpl.xrpl4j.codec.addresses.Base58;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteTestUtils;
@@ -67,6 +74,36 @@ class BcKeyUtilsTest {
     // Convert back
     Ed25519PrivateKeyParameters converted = BcKeyUtils.toEd25519PrivateKeyParams(privateKey);
     assertThat(converted).usingRecursiveComparison().isEqualTo(ed25519PrivateKeyParameters);
+  }
+
+  @Test
+  void paramsUseFixedLimbCurve() {
+    // See https://github.com/XRPLF/xrpl4j/issues/847: secret-scalar multiplications must run on BouncyCastle's custom
+    // fixed-limb curve rather than the generic BigInteger-backed `ECCurve.Fp`, because BouncyCastle's constant-time
+    // multiplier only has value-independent timing when the field arithmetic beneath it is fixed-limb. On the generic
+    // curve, BigInteger operations take time that varies with the operand values, which can leak bits of the scalar
+    // (i.e., the private key) through a timing side channel.
+    assertThat(BcKeyUtils.PARAMS.getCurve()).isInstanceOf(SecP256K1Curve.class);
+    assertThat(BcKeyUtils.PARAMS.getG().getCurve()).isInstanceOf(SecP256K1Curve.class);
+  }
+
+  @Test
+  void toPublicKeyUsesConstantTimeMultiplier() {
+    // The fixed-limb curve alone is not enough: `ECPoint.multiply()` dispatches to the curve's default multiplier
+    // (`GLVMultiplier` for secp256k1), which is variable-time. Secret scalars must instead go through
+    // `ECAlgorithms.multiplySecret()`, which uses BouncyCastle's `ECConstantTimeMultiplier`.
+    ECPrivateKeyParameters ecPrivateKeyParameters = new ECPrivateKeyParameters(
+      EC_PRIVATE_KEY_BIGINTEGER, BcKeyUtils.PARAMS
+    );
+    // Computed with the curve's default multiplier, outside the static mock, as the expected value.
+    ECPoint expectedPoint = BcKeyUtils.PARAMS.getG().multiply(EC_PRIVATE_KEY_BIGINTEGER);
+
+    try (MockedStatic<ECAlgorithms> mocked = mockStatic(ECAlgorithms.class, CALLS_REAL_METHODS)) {
+      ECPublicKeyParameters publicKeyParameters = BcKeyUtils.toPublicKey(ecPrivateKeyParameters);
+
+      mocked.verify(() -> ECAlgorithms.multiplySecret(any(ECPoint.class), any(BigInteger.class)), times(1));
+      assertThat(publicKeyParameters.getQ()).isEqualTo(expectedPoint);
+    }
   }
 
   @Test

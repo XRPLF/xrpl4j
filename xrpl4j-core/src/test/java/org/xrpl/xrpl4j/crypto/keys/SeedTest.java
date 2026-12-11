@@ -23,10 +23,14 @@ package org.xrpl.xrpl4j.crypto.keys;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 
 import com.google.common.io.BaseEncoding;
+import org.bouncycastle.math.ec.ECAlgorithms;
+import org.bouncycastle.math.ec.ECPoint;
+import org.bouncycastle.math.ec.custom.sec.SecP256K1Curve;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
@@ -377,6 +381,37 @@ public class SeedTest {
   void deriveSecp256k1KeyPairFromNullSeed() {
     assertThrows(NullPointerException.class,
       () -> Seed.DefaultSeed.Secp256k1KeyPairService.deriveKeyPair(null));
+  }
+
+  @Test
+  void secp256k1KeyPairServiceUsesFixedLimbCurve() {
+    // See https://github.com/XRPLF/xrpl4j/issues/847: seed-based key derivation multiplies G by secret scalars, so it
+    // must run on BouncyCastle's custom fixed-limb curve rather than the generic BigInteger-backed `ECCurve.Fp`,
+    // because BouncyCastle's constant-time multiplier only has value-independent timing when the field arithmetic
+    // beneath it is fixed-limb. On the generic curve, BigInteger operations take time that varies with the operand
+    // values, which can leak bits of the scalar (i.e., the private key) through a timing side channel.
+    assertThat(Seed.DefaultSeed.Secp256k1KeyPairService.EC_DOMAIN_PARAMETERS.getCurve())
+      .isInstanceOf(SecP256K1Curve.class);
+    assertThat(Seed.DefaultSeed.Secp256k1KeyPairService.EC_DOMAIN_PARAMETERS.getG().getCurve())
+      .isInstanceOf(SecP256K1Curve.class);
+  }
+
+  @Test
+  void secp256k1KeyPairServiceUsesConstantTimeMultiplier() {
+    // The fixed-limb curve alone is not enough: `ECPoint.multiply()` dispatches to the curve's default multiplier
+    // (`GLVMultiplier` for secp256k1), which is variable-time. Secret scalars must instead go through
+    // `ECAlgorithms.multiplySecret()`, which uses BouncyCastle's `ECConstantTimeMultiplier`. Seed-based derivation
+    // performs two such multiplications: one for the public generator and one for the final public key.
+    Seed seed = Seed.fromBase58EncodedSecret(Base58EncodedSecret.of("sp5fghtJtpUorTwvof1NpDXAzNwf5"));
+
+    try (MockedStatic<ECAlgorithms> mocked = mockStatic(ECAlgorithms.class, CALLS_REAL_METHODS)) {
+      KeyPair keyPair = Seed.DefaultSeed.Secp256k1KeyPairService.deriveKeyPair(seed);
+
+      mocked.verify(() -> ECAlgorithms.multiplySecret(any(ECPoint.class), any(BigInteger.class)), times(2));
+      assertThat(keyPair.publicKey()).isEqualTo(
+        PublicKey.fromBase16EncodedPublicKey("030D58EB48B4420B1F7B9DF55087E0E29FEF0E8468F9A6825B01CA2C361042D435")
+      );
+    }
   }
 
   @Test

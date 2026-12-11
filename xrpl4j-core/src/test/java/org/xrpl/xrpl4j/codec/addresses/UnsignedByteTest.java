@@ -24,9 +24,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.internal.matchers.Null;
 
 import java.math.BigInteger;
+import java.util.Locale;
 
 /**
  * Unit tests for {@link UnsignedByte}.
@@ -97,5 +100,42 @@ public class UnsignedByteTest {
     assertThat(ub.asByte()).isEqualTo((byte) 0);
   }
 
-}
+  @Test
+  void ofHexStringParsesEveryByteInEitherCase() {
+    for (int value = 0; value <= 0xFF; value++) {
+      String upper = String.format("%02X", value);
+      assertThat(UnsignedByte.of(upper).asInt()).isEqualTo(value);
+      assertThat(UnsignedByte.of(upper.toLowerCase(Locale.ENGLISH)).asInt()).isEqualTo(value);
+    }
+    assertThat(UnsignedByte.of("aF").asInt()).isEqualTo(0xAF);
+  }
 
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "G0", "0G", "g0", "0g", // <-- first letters past the hex range
+    "/0", ":0", "@0", "`0", // <-- ASCII neighbors of 0-9, A-F and a-f
+    "+1", "-1", " 1", "0x",
+    "\uFB00\uFB00", // <-- LATIN SMALL LIGATURE FF, which upper-cases to "FF"
+    "\uFF21\uFF21", // <-- FULLWIDTH LATIN CAPITAL LETTER A, a digit per Character.digit
+    "\uFF11\uFF11", // <-- FULLWIDTH DIGIT ONE
+    "\u0663\u0663"  // <-- ARABIC-INDIC DIGIT THREE
+  })
+  void ofHexStringRejectsNonAsciiHex(String hex) {
+    assertThrows(NumberFormatException.class, () -> UnsignedByte.of(hex));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", "A", "0AB", "ABCD"})
+  void ofHexStringRejectsLengthsOtherThanTwo(String hex) {
+    NumberFormatException exception = assertThrows(NumberFormatException.class, () -> UnsignedByte.of(hex));
+    assertThat(exception.getMessage())
+      .isEqualTo("Hex must be exactly 2 characters long, but was " + hex.length() + ".");
+  }
+
+  @Test
+  void ofHexStringErrorDoesNotEchoInput() {
+    NumberFormatException exception = assertThrows(NumberFormatException.class, () -> UnsignedByte.of("ZZ"));
+    assertThat(exception.getMessage()).doesNotContain("Z");
+  }
+
+}

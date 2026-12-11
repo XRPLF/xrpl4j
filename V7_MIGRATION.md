@@ -48,6 +48,12 @@ Version 7.0.0 introduces several breaking changes:
     throwing, and accepts only the canonical DER encoding of a signature.
 19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
     whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+20. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
+    copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
+    `getUnsignedBytes()` returns a read-only view.
+21. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
+    `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
+    `A-F`.
 
 ## Breaking Changes
 
@@ -609,6 +615,9 @@ This is the same exception type that `BinaryParser` throws for the malformed VL 
 A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
 buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
 
+`read()` with a negative `bytesToRead` used to return an empty `UnsignedByteArray` without moving the cursor. It now
+throws `IllegalArgumentException`, as `skip()` does for a negative argument (see section 16).
+
 A read that fails the check also leaves the cursor where it was. Previously, a read that overran the
 remaining input moved the cursor past every byte that was left before it threw, so after
 `new BinaryParser("00").read(2)` throws, `hasMore()` now returns `true` where it used to return `false`.
@@ -843,6 +852,92 @@ more care:
 ```java
 ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
 ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
+```
+
+### 20. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
+
+`UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
+given, so destroying one array could zero bytes that another array, or a shared constant such as
+`PrivateKey.ED2559_PREFIX`, still used. Every method that stores an `UnsignedByte` in an array, or builds a new array
+from an existing one, now copies it. No signature changed, so nothing fails at compile time. Three changes can alter the
+behavior of existing code:
+
+- `slice(int, int)` returned a live view of its parent. Writing to the slice with `set()`, or calling `destroy()` on it,
+  changed the parent. It now returns an independent copy, and the parent is unaffected. The reverse also holds:
+  calling `destroy()` on the parent no longer zeroes a slice taken from it. Code that keeps a slice of secret material
+  must destroy that slice as well as the parent.
+- `new UnsignedByteArray(List<UnsignedByte>)` wrapped the caller's list. Elements added to or removed from that list
+  afterwards showed up in the array. The constructor now copies the list and each element.
+- `getUnsignedBytes()` returned the array's backing list, so a caller could add, remove or replace elements through it.
+  It now returns a read-only view, and those calls throw `UnsupportedOperationException`. Change the array with
+  `append()` or `set()` instead.
+
+`of(UnsignedByte...)`, `append(UnsignedByte)`, `append(UnsignedByteArray)`, `set(int, UnsignedByte)` and `reverse()`
+copy in the same way, so the instance stored in the array is no longer the instance that was passed in.
+
+`get(int)` is unchanged. It returns the array's own `UnsignedByte`, not a copy, so destroying the returned byte zeroes
+that byte in the array. The elements of the `getUnsignedBytes()` view are the array's own instances in the same way.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): destroying a slice wiped those bytes in the parent
+keyBytes.slice(0, 16).destroy();
+
+// After (v7.0.0): a slice is a copy, so destroy the parent itself
+keyBytes.destroy();
+
+// Before (v6.x.x): destroying the parent also wiped a slice that was kept
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+
+// After (v7.0.0): the slice holds its own copy of the bytes, so destroy both
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+firstHalf.destroy();
+
+// Before (v6.x.x): a write through a slice changed the parent
+buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
+
+// After (v7.0.0): write to the parent at the absolute index
+buffer.set(4, UnsignedByte.of(0x01));
+
+// Before (v6.x.x): elements could be added through the backing list
+bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
+
+// After (v7.0.0): the list is read-only, so append to the array
+bytes.append(UnsignedByte.of(0x01));
+```
+
+### 21. Hex parsing accepts only ASCII hex digits
+
+`UnsignedByte.of(String)` parsed each digit with `BigInteger`, which accepts every character that Unicode classifies as
+a digit, such as fullwidth `Ａ` (U+FF21) and Arabic-Indic `٣` (U+0663). `UnsignedByteArray.fromHex()` also upper-cased
+its input first, which turned some non-hex characters into hex digits: `ﬀ` (U+FB00) upper-cases to `FF`, so the
+one-character string `"ﬀ"` decoded to the byte `0xFF`.
+
+Both now accept only the ASCII characters `0-9`, `a-f` and `A-F`, and throw `NumberFormatException` for anything else.
+The same applies to everything that parses hex through them: `ByteUtils.parse()`, `BinaryParser.peek()` and
+`BinaryParser.read()`, and so `XrplBinaryCodec.decode()` and the encoding of hex-valued JSON fields. Upper-case,
+lower-case and mixed-case hex is still accepted, and the exception type for invalid hex is unchanged.
+
+The message of the `NumberFormatException` no longer contains the rejected character.
+
+`UnsignedByte.of(String)` also requires exactly two characters now, and throws `NumberFormatException` otherwise. It
+used to parse the whole string as one number, so a one-character string such as `"A"` gave `0x0A` and a longer string
+with leading zeros such as `"0AB"` gave `0xAB`. `UnsignedByteArray.fromHex()` and `ByteUtils.parse()` still left-pad
+odd-length input with a zero, so they are unaffected.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-ASCII digits were accepted
+UnsignedByteArray.fromHex("\uFF21\uFF21"); // 0xAA
+UnsignedByteArray.fromHex("\uFB00");       // 0xFF
+
+// After (v7.0.0): both throw NumberFormatException. Pass ASCII hex.
+UnsignedByteArray.fromHex("AA");
+UnsignedByteArray.fromHex("FF");
 ```
 
 ## Backward Compatibility

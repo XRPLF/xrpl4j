@@ -10,3 +10,10 @@ updates:
     schedule:
       interval: "cron"
       cronjob: "0 0 1 */3 *" # first day of every quarter, at midnight
+    ignore:
+      # Caffeine 3.x requires Java 11; this project targets Java 8.
+      - dependency-name: "com.github.ben-manes.caffeine:caffeine"
+        update-types: ["version-update:semver-major"]
+      # JUnit 6.x requires Java 17; this project builds and tests on Java 8.
+      - dependency-name: "org.junit:junit-bom"
+        update-types: ["version-update:semver-major"]

@@ -21,6 +21,7 @@ package org.xrpl.xrpl4j.model.transactions;
  */
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -88,7 +89,13 @@ public interface EscrowFinish extends Transaction {
    * @return An {@link XrpCurrencyAmount} representing the computed fee.
    *
    * @see "https://xrpl.org/escrowfinish.html"
+   *
+   * @deprecated This omits the per-signature terms that rippled's {@code EscrowFinish::calculateBaseFee} adds the
+   *   fulfillment surcharge to, so it is correct only for a single-signed, unsponsored {@code EscrowFinish}. Use
+   *   {@code FeeUtils#computeFee(FeeParams)}, which derives the surcharge from {@link #fulfillment()} and adds it to
+   *   the full base-fee formula.
    */
+  @Deprecated
   static XrpCurrencyAmount computeFee(
     final XrpCurrencyAmount currentLedgerBaseFeeDrops,
     final Fulfillment<?> fulfillment
@@ -215,6 +222,7 @@ public interface EscrowFinish extends Transaction {
    * @return A list of type {@link Hash256}.
    */
   @JsonProperty("CredentialIDs")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<Hash256> credentialIds();
 
   /**

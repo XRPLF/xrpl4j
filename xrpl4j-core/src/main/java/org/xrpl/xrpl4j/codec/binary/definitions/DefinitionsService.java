@@ -54,6 +54,8 @@ public class DefinitionsService {
 
   private final Map<Integer, String> ledgerEntryTypeReverseLookupMap;
 
+  private final Map<Integer, String> permissionValueReverseLookupMap;
+
   /**
    * Required-args Constructor.
    *
@@ -84,6 +86,7 @@ public class DefinitionsService {
     this.transactionTypeReverseLookupMap = inverse(definitions.transactionTypes());
     this.transactionResultReverseLookupNap = inverse(definitions.transactionResults());
     this.ledgerEntryTypeReverseLookupMap = inverse(definitions.ledgerEntryTypes());
+    this.permissionValueReverseLookupMap = inverse(definitions.permissionValues());
   }
 
   /**
@@ -184,8 +187,34 @@ public class DefinitionsService {
         return Optional.ofNullable(definitions.transactionResults().get(value));
       case "TransactionType":
         return Optional.ofNullable(definitions.transactionTypes().get(value));
+      case "PermissionValue":
+        return Optional.ofNullable(definitions.permissionValues().get(value));
       default:
         return Optional.empty();
+    }
+  }
+
+  /**
+   * Determine whether {@code fieldName} is one of the fields whose JSON value may be a symbolic name (for example
+   * {@code "Payment"} for {@code TransactionType}) that {@link #mapFieldSpecialization(String, String)} resolves to an
+   * integer code before binary encoding.
+   *
+   * @param fieldName A {@link String} representing the field name.
+   *
+   * @return {@code true} if the field's value is resolved by name; {@code false} otherwise.
+   */
+  public boolean isSpecializedField(String fieldName) {
+    if (fieldName == null) {
+      return false;
+    }
+    switch (fieldName) {
+      case "LedgerEntryType":
+      case "TransactionResult":
+      case "TransactionType":
+      case "PermissionValue":
+        return true;
+      default:
+        return false;
     }
   }
 
@@ -201,15 +230,36 @@ public class DefinitionsService {
     if (fieldName == null) {
       return Optional.empty();
     }
+    Integer parsedValue = parseIntegerOrNull(value);
+    if (parsedValue == null) {
+      return Optional.empty();
+    }
     switch (fieldName) {
       case "LedgerEntryType":
-        return Optional.ofNullable(ledgerEntryTypeReverseLookupMap.get(Integer.valueOf(value)));
+        return Optional.ofNullable(ledgerEntryTypeReverseLookupMap.get(parsedValue));
       case "TransactionResult":
-        return Optional.ofNullable(transactionResultReverseLookupNap.get(Integer.valueOf(value)));
+        return Optional.ofNullable(transactionResultReverseLookupNap.get(parsedValue));
       case "TransactionType":
-        return Optional.ofNullable(transactionTypeReverseLookupMap.get(Integer.valueOf(value)));
+        return Optional.ofNullable(transactionTypeReverseLookupMap.get(parsedValue));
+      case "PermissionValue":
+        return Optional.ofNullable(permissionValueReverseLookupMap.get(parsedValue));
       default:
         return Optional.empty();
+    }
+  }
+
+  /**
+   * Safely parse a string to an Integer, returning null if parsing fails.
+   *
+   * @param value A {@link String} to parse.
+   *
+   * @return The parsed {@link Integer}, or null if the value is not a valid integer.
+   */
+  private Integer parseIntegerOrNull(String value) {
+    try {
+      return Integer.valueOf(value);
+    } catch (NumberFormatException e) {
+      return null;
     }
   }
 

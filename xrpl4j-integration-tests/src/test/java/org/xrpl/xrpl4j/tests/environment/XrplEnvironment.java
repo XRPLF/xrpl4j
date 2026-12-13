@@ -26,6 +26,7 @@ import org.xrpl.xrpl4j.client.XrplClient;
 import org.xrpl.xrpl4j.model.transactions.Address;
 
 import java.time.Duration;
+import java.util.Optional;
 
 /**
  * Abstraction for the XRP Ledger environment that the integration tests talk to. Provides access to resources need to
@@ -94,6 +95,31 @@ public interface XrplEnvironment {
     }
   }
 
+  /**
+   * Gets the configured {@link TestnetEnvironment} for integration tests that read historical data from testnet
+   * regardless of which environment the rest of the suite runs against, such as
+   * {@link org.xrpl.xrpl4j.tests.LedgerResultIT}.
+   *
+   * <p>The default environment is a Reporting Mode only environment. Tests can be run against a Clio node
+   * by setting the {@code -DuseClioTestnet} system property.</p>
+   *
+   * @return A {@link TestnetEnvironment}.
+   */
+  static TestnetEnvironment getConfiguredTestnetEnvironment() {
+    boolean isClioEnabled = System.getProperty("useClioTestnet") != null;
+    if (isClioEnabled) {
+      logger.info(
+        "System property 'useClioTestnet' detected; Using Clio testnet node for integration tests that are run " +
+          "against testnet.");
+      return new ClioTestnetEnvironment();
+    } else {
+      logger.info(
+        "System property 'useClioTestnet' was not detected; Using Reporting Mode testnet node for integration tests " +
+          "that are run against testnet.");
+      return new ReportingTestnetEnvironment();
+    }
+  }
+
   XrplClient getXrplClient();
 
   void fundAccount(Address classicAddress);
@@ -118,4 +144,14 @@ public interface XrplEnvironment {
    */
   void stopLedgerAcceptor();
 
+  /**
+   * An optionally present URL for this environment's explorer. Note this value is optional for environments that have
+   * no explorer configured, such as a local rippled in a docker container.
+   *
+   * @return An optionally-present {@link String} containing the root URL to a ledger explorer that can be used to
+   *   lookup transaction information in a browser.
+   */
+  default Optional<String> explorerUrl() {
+    return Optional.empty();
+  }
 }

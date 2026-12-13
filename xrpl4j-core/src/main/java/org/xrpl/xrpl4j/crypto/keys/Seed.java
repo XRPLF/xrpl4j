@@ -25,11 +25,13 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.Lists;
 import com.google.common.hash.Hashing;
 import com.google.common.primitives.UnsignedInteger;
-import org.bouncycastle.asn1.sec.SECNamedCurves;
 import org.bouncycastle.asn1.x9.X9ECParameters;
+import org.bouncycastle.crypto.ec.CustomNamedCurves;
 import org.bouncycastle.crypto.params.ECDomainParameters;
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters;
+import org.bouncycastle.math.ec.ECAlgorithms;
+import org.bouncycastle.math.ec.ECPoint;
 import org.xrpl.xrpl4j.codec.addresses.AddressBase58;
 import org.xrpl.xrpl4j.codec.addresses.Base58;
 import org.xrpl.xrpl4j.codec.addresses.Decoded;
@@ -42,6 +44,7 @@ import org.xrpl.xrpl4j.crypto.HashingUtils;
 import org.xrpl.xrpl4j.crypto.signing.bc.Secp256k1;
 
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -107,6 +110,29 @@ public interface Seed extends javax.security.auth.Destroyable {
   }
 
   /**
+   * Construct an ElGamal secp256k1-compatible {@link Seed} from the supplied {@link Passphrase}.
+   *
+   * @param passphrase A {@link Passphrase} to generate a seed from.
+   *
+   * @return A {@link Seed}.
+   */
+  static Seed elGamalSecp256k1SeedFromPassphrase(final Passphrase passphrase) {
+    Objects.requireNonNull(passphrase);
+
+    final byte[] entropyBytes = new byte[32];
+    try {
+      // 32 bytes of deterministic entropy.
+      Hashing.sha512()
+        .hashBytes(passphrase.value())
+        .writeBytesTo(entropyBytes, 0, 32);
+
+      return elGamalSecp256k1SeedFromEntropy(Entropy.of(entropyBytes));
+    } finally {
+      Arrays.fill(entropyBytes, (byte) 0);
+    }
+  }
+
+  /**
    * Construct an Ed25519-compatible {@link Seed} using a random {@link Entropy} instance. This random {@link Entropy}
    * is created using {@link Entropy#newInstance()}.
    *
@@ -125,6 +151,7 @@ public interface Seed extends javax.security.auth.Destroyable {
    */
   static Seed ed25519SeedFromEntropy(final Entropy entropy) {
     Objects.requireNonNull(entropy);
+    Preconditions.checkArgument(entropy.value().length() == 16, "Entropy must be 16 bytes long.");
 
     final String base58EncodedSeed = AddressBase58.encode(
       entropy.value(),
@@ -154,6 +181,42 @@ public interface Seed extends javax.security.auth.Destroyable {
    */
   static Seed secp256k1SeedFromEntropy(final Entropy entropy) {
     Objects.requireNonNull(entropy);
+    Preconditions.checkArgument(entropy.value().length() == 16, "Entropy must be 16 bytes long.");
+
+    final String base58EncodedSeed = AddressBase58.encode(
+      entropy.value(),
+      Lists.newArrayList(Version.FAMILY_SEED),
+      UnsignedInteger.valueOf(entropy.value().length())
+    );
+
+    return new DefaultSeed(UnsignedByteArray.of(Base58.decode(base58EncodedSeed)));
+  }
+
+  /**
+   * Construct a secp256k1-compatible {@link Seed} for ElGamal use from 32 bytes of random {@link Entropy} (created via
+   * {@link Entropy#newInstance(int)}).
+   *
+   * <p>The seed is the raw entropy; it is not reduced to a scalar here. A valid secp256k1 scalar
+   * (1 ≤ scalar &lt; curve order n) is produced later during key-pair derivation — see the rejection-sampling loop in
+   * {@code deriveScalar}, which hashes the seed and retries until the result is in range. The odds that 32 random bytes
+   * fall outside {@code [0, n)} are negligible (~2<sup>-128</sup>), and that case is handled downstream regardless.</p>
+   *
+   * @return A {@link Seed}.
+   */
+  static Seed elGamalSecp256k1Seed() {
+    return elGamalSecp256k1SeedFromEntropy(Entropy.newInstance(32));
+  }
+
+  /**
+   * Construct a secp256k1-compatible {@link Seed} from the supplied {@link Entropy} of 32 bytes.
+   *
+   * @param entropy A {@link Entropy} to generate a {@link Seed} from.
+   *
+   * @return A {@link Seed}.
+   */
+  static Seed elGamalSecp256k1SeedFromEntropy(final Entropy entropy) {
+    Objects.requireNonNull(entropy);
+    Preconditions.checkArgument(entropy.value().length() == 32, "Entropy must be 32 bytes long.");
 
     final String base58EncodedSeed = AddressBase58.encode(
       entropy.value(),
@@ -335,10 +398,19 @@ public interface Seed extends javax.security.auth.Destroyable {
     static class Secp256k1KeyPairService {
 
       /**
-       * Static constants for Secp256k1.
+       * Static constants for Secp256k1. These are sourced from {@link CustomNamedCurves} (not {@code SECNamedCurves})
+       * so that the secret-scalar point multiplications below run on BouncyCastle's fixed-limb {@code SecP256K1Curve}
+       * instead of the generic, BigInteger-backed {@code ECCurve.Fp}, whose field arithmetic timing can vary with
+       * operand values. The curve is only half of the protection: those multiplications must also go through
+       * {@link #multiplyGeneratorBySecret(BigInteger)} so that they use a constant-time multiplier.
+       *
+       * <p>These deliberately do not reference {@code BcKeyUtils.PARAMS}, even though that constant resolves to the
+       * same curve. {@code BcKeyUtils} registers the BouncyCastle JCE provider in a static initializer, and seed-based
+       * key derivation does not otherwise load that class. Referencing it here would make deriving a key mutate the
+       * JVM-wide security provider list as a side effect.
        */
-      static X9ECParameters EC_PARAMETERS = SECNamedCurves.getByName("secp256k1");
-      static ECDomainParameters EC_DOMAIN_PARAMETERS = new ECDomainParameters(
+      static final X9ECParameters EC_PARAMETERS = CustomNamedCurves.getByName("secp256k1");
+      static final ECDomainParameters EC_DOMAIN_PARAMETERS = new ECDomainParameters(
         EC_PARAMETERS.getCurve(),
         EC_PARAMETERS.getG(),
         EC_PARAMETERS.getN(),
@@ -407,9 +479,26 @@ public interface Seed extends javax.security.auth.Destroyable {
         Objects.requireNonNull(privateKey);
 
         UnsignedByteArray unpaddedBytes = UnsignedByteArray.of(
-          EC_DOMAIN_PARAMETERS.getG().multiply(privateKey).getEncoded(true));
+          multiplyGeneratorBySecret(privateKey).getEncoded(true));
 
         return Secp256k1.withZeroPrefixPadding(unpaddedBytes, 33); // <-- Ensure returned UBA has 33 bytes.
+      }
+
+      /**
+       * Multiply the secp256k1 generator point by a secret scalar.
+       *
+       * <p>This uses {@link ECAlgorithms#multiplySecret(ECPoint, BigInteger)} rather than
+       * {@link ECPoint#multiply(BigInteger)}. The latter dispatches to the curve's default multiplier, which for
+       * secp256k1 is BouncyCastle's variable-time {@code GLVMultiplier}, so its timing can leak bits of the scalar.
+       * {@code multiplySecret} uses BouncyCastle's {@code ECConstantTimeMultiplier}, whose timing is independent of the
+       * scalar when the curve has fixed-limb field arithmetic (see {@link #EC_PARAMETERS}).
+       *
+       * @param secretScalar A {@link BigInteger} secret scalar in the range [0, N-1].
+       *
+       * @return The {@link ECPoint} that results from multiplying G by {@code secretScalar}.
+       */
+      private static ECPoint multiplyGeneratorBySecret(final BigInteger secretScalar) {
+        return ECAlgorithms.multiplySecret(EC_DOMAIN_PARAMETERS.getG(), secretScalar);
       }
 
       /**
@@ -429,7 +518,7 @@ public interface Seed extends javax.security.auth.Destroyable {
         }
 
         UnsignedByteArray publicGen = UnsignedByteArray
-          .of(EC_DOMAIN_PARAMETERS.getG().multiply(privateGen).getEncoded(true));
+          .of(multiplyGeneratorBySecret(privateGen).getEncoded(true));
         return deriveScalar(publicGen, accountNumber)
           .add(privateGen)
           .mod(EC_DOMAIN_PARAMETERS.getN());
@@ -475,8 +564,10 @@ public interface Seed extends javax.security.auth.Destroyable {
         Objects.requireNonNull(discriminator);
 
         BigInteger key = null;
-        UnsignedByteArray seedCopy = UnsignedByteArray.of(seed.toByteArray());
         for (long i = 0; i <= 0xFFFFFFFFL; i++) {
+          // Rarely loops (secp256k1 order ≈ 2^256, so iteration is needed with negligible probability),
+          // but seedCopy must be recreated each iteration to avoid accumulating bytes across retries.
+          UnsignedByteArray seedCopy = UnsignedByteArray.of(seed.toByteArray());
           discriminator.map(d -> HashingUtils.addUInt32(seedCopy, d));
           HashingUtils.addUInt32(seedCopy, (int) i);
           UnsignedByteArray hash = HashingUtils.sha512Half(seedCopy);

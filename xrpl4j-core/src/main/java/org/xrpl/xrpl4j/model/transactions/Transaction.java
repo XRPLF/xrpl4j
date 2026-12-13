@@ -25,18 +25,25 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonInclude.Include;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.google.common.annotations.Beta;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.BiMap;
 import com.google.common.collect.ImmutableBiMap.Builder;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.primitives.UnsignedInteger;
+import com.google.common.primitives.UnsignedLong;
 import org.immutables.value.Value;
+import org.immutables.value.Value.Default;
 import org.slf4j.LoggerFactory;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.crypto.signing.Signature;
+import org.xrpl.xrpl4j.model.flags.SponsorFlags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Provides an abstract interface for all concrete XRPL transactions.
@@ -64,9 +71,15 @@ public interface Transaction {
       .put(ImmutableCheckCash.class, TransactionType.CHECK_CASH)
       .put(ImmutableCheckCreate.class, TransactionType.CHECK_CREATE)
       .put(ImmutableClawback.class, TransactionType.CLAWBACK)
+      .put(ImmutableConfidentialMptClawback.class, TransactionType.CONFIDENTIAL_MPT_CLAWBACK)
+      .put(ImmutableConfidentialMptConvert.class, TransactionType.CONFIDENTIAL_MPT_CONVERT)
+      .put(ImmutableConfidentialMptConvertBack.class, TransactionType.CONFIDENTIAL_MPT_CONVERT_BACK)
+      .put(ImmutableConfidentialMptMergeInbox.class, TransactionType.CONFIDENTIAL_MPT_MERGE_INBOX)
+      .put(ImmutableConfidentialMptSend.class, TransactionType.CONFIDENTIAL_MPT_SEND)
       .put(ImmutableCredentialAccept.class, TransactionType.CREDENTIAL_ACCEPT)
       .put(ImmutableCredentialCreate.class, TransactionType.CREDENTIAL_CREATE)
       .put(ImmutableCredentialDelete.class, TransactionType.CREDENTIAL_DELETE)
+      .put(ImmutableDelegateSet.class, TransactionType.DELEGATE_SET)
       .put(ImmutableDepositPreAuth.class, TransactionType.DEPOSIT_PRE_AUTH)
       .put(ImmutableDidDelete.class, TransactionType.DID_DELETE)
       .put(ImmutableDidSet.class, TransactionType.DID_SET)
@@ -74,6 +87,15 @@ public interface Transaction {
       .put(ImmutableEscrowCancel.class, TransactionType.ESCROW_CANCEL)
       .put(ImmutableEscrowCreate.class, TransactionType.ESCROW_CREATE)
       .put(ImmutableEscrowFinish.class, TransactionType.ESCROW_FINISH)
+      .put(ImmutableLoanBrokerCoverClawback.class, TransactionType.LOAN_BROKER_COVER_CLAWBACK)
+      .put(ImmutableLoanBrokerCoverDeposit.class, TransactionType.LOAN_BROKER_COVER_DEPOSIT)
+      .put(ImmutableLoanBrokerCoverWithdraw.class, TransactionType.LOAN_BROKER_COVER_WITHDRAW)
+      .put(ImmutableLoanBrokerDelete.class, TransactionType.LOAN_BROKER_DELETE)
+      .put(ImmutableLoanBrokerSet.class, TransactionType.LOAN_BROKER_SET)
+      .put(ImmutableLoanDelete.class, TransactionType.LOAN_DELETE)
+      .put(ImmutableLoanManage.class, TransactionType.LOAN_MANAGE)
+      .put(ImmutableLoanPay.class, TransactionType.LOAN_PAY)
+      .put(ImmutableLoanSet.class, TransactionType.LOAN_SET)
       .put(ImmutableMpTokenAuthorize.class, TransactionType.MPT_AUTHORIZE)
       .put(ImmutableMpTokenIssuanceCreate.class, TransactionType.MPT_ISSUANCE_CREATE)
       .put(ImmutableMpTokenIssuanceDestroy.class, TransactionType.MPT_ISSUANCE_DESTROY)
@@ -83,6 +105,7 @@ public interface Transaction {
       .put(ImmutableNfTokenCancelOffer.class, TransactionType.NFTOKEN_CANCEL_OFFER)
       .put(ImmutableNfTokenCreateOffer.class, TransactionType.NFTOKEN_CREATE_OFFER)
       .put(ImmutableNfTokenMint.class, TransactionType.NFTOKEN_MINT)
+      .put(ImmutableNfTokenModify.class, TransactionType.NFTOKEN_MODIFY)
       .put(ImmutableOfferCancel.class, TransactionType.OFFER_CANCEL)
       .put(ImmutableOfferCreate.class, TransactionType.OFFER_CREATE)
       .put(ImmutableOracleDelete.class, TransactionType.ORACLE_DELETE)
@@ -96,6 +119,8 @@ public interface Transaction {
       .put(ImmutableSetFee.class, TransactionType.SET_FEE)
       .put(ImmutableSetRegularKey.class, TransactionType.SET_REGULAR_KEY)
       .put(ImmutableSignerListSet.class, TransactionType.SIGNER_LIST_SET)
+      .put(ImmutableSponsorshipSet.class, TransactionType.SPONSORSHIP_SET)
+      .put(ImmutableSponsorshipTransfer.class, TransactionType.SPONSORSHIP_TRANSFER)
       .put(ImmutableTicketCreate.class, TransactionType.TICKET_CREATE)
       .put(ImmutableTrustSet.class, TransactionType.TRUST_SET)
       .put(ImmutableUnknownTransaction.class, TransactionType.UNKNOWN)
@@ -141,12 +166,19 @@ public interface Transaction {
    *
    * <p>This field is auto-fillable
    *
+   * <p>Defaults to zero when not supplied, so a transaction can be built before its fee is known and priced
+   * afterward (e.g., via {@code FeeUtils.computeFee(FeeParams)}). {@code TransactionSigner.sign()} and
+   * {@code TransactionSigner.sponsorSign()} reject a zero fee, so compute a real one before signing.
+   *
    * @return An {@link XrpCurrencyAmount} representing the transaction cost.
    *
    * @see "https://xrpl.org/transaction-common-fields.html#auto-fillable-fields"
    */
   @JsonProperty("Fee")
-  XrpCurrencyAmount fee();
+  @Default
+  default XrpCurrencyAmount fee() {
+    return XrpCurrencyAmount.of(UnsignedLong.ZERO);
+  }
 
   /**
    * The sequence number of the account submitting the {@link Transaction}. A {@link Transaction} is only valid if the
@@ -198,6 +230,7 @@ public interface Transaction {
    * @return A {@link List} of {@link MemoWrapper}s.
    */
   @JsonProperty("Memos")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<MemoWrapper> memos();
 
   /**
@@ -206,6 +239,7 @@ public interface Transaction {
    * @return A {@link List} of {@link SignerWrapper}s.
    */
   @JsonProperty("Signers")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<SignerWrapper> signers();
 
   /**
@@ -244,6 +278,243 @@ public interface Transaction {
 
   @JsonProperty("NetworkID")
   Optional<NetworkId> networkId();
+
+  /**
+   * The account that is sponsoring the transaction fee and/or reserve requirements. If specified, the sponsor will pay
+   * the transaction fee and/or cover reserve requirements instead of the transaction sender.
+   *
+   * <p>This field will be marked {@link com.google.common.annotations.Beta} until the featureSponsorship amendment
+   * is enabled on mainnet. Its API is subject to change.</p>
+   *
+   * @return An {@link Optional} {@link Address} of the sponsoring account.
+   */
+  @Beta
+  @JsonProperty("Sponsor")
+  Optional<Address> sponsor();
+
+  /**
+   * Flags indicating what type of sponsorship this transaction uses. The flags are:
+   * <ul>
+   *   <li>tfSponsorFee (1) - The sponsor is paying the transaction fee</li>
+   *   <li>tfSponsorReserve (2) - The sponsor is covering reserve requirements</li>
+   * </ul>
+   *
+   * <p>This field will be marked {@link com.google.common.annotations.Beta} until the featureSponsorship amendment
+   * is enabled on mainnet. Its API is subject to change.</p>
+   *
+   * @return An {@link Optional} {@link SponsorFlags} containing the sponsor flags.
+   */
+  @Beta
+  @JsonProperty("SponsorFlags")
+  Optional<SponsorFlags> sponsorFlags();
+
+  /**
+   * Contains the signing information for the sponsor. This field is required if the transaction is sponsored and the
+   * sponsor is not using a pre-funded Sponsorship object. The sponsor can sign with either a single signature or
+   * multi-signature.
+   *
+   * <p>This field will be marked {@link com.google.common.annotations.Beta} until the featureSponsorship amendment
+   * is enabled on mainnet. Its API is subject to change.</p>
+   *
+   * @return An {@link Optional} {@link SponsorSignature} containing the sponsor's signature information.
+   */
+  @Beta
+  @JsonProperty("SponsorSignature")
+  Optional<SponsorSignature> sponsorSignature();
+
+  /**
+   * The set of {@link TransactionType}s that are pseudo-transactions: emitted by the ledger itself during consensus
+   * and never signed or submitted by an account. xrpld rejects any pseudo-transaction that arrives from a user, so
+   * these types are also never valid as inner transactions of a {@link Batch}.
+   */
+  Set<TransactionType> PSEUDO_TRANSACTION_TYPES = ImmutableSet.of(
+    TransactionType.ENABLE_AMENDMENT,
+    TransactionType.SET_FEE,
+    TransactionType.UNL_MODIFY
+  );
+
+  /**
+   * The set of {@link TransactionType}s for which reserve sponsorship ({@code spfSponsorReserve}) is allowed, per
+   * rippled's {@code isReserveSponsorAllowed} allow-list.
+   */
+  Set<TransactionType> RESERVE_SPONSOR_ALLOWED_TYPES = ImmutableSet.of(
+    TransactionType.DELEGATE_SET,
+    TransactionType.DEPOSIT_PRE_AUTH,
+    TransactionType.PAYMENT,
+    TransactionType.SIGNER_LIST_SET,
+    TransactionType.CHECK_CANCEL,
+    TransactionType.CHECK_CASH,
+    TransactionType.CHECK_CREATE,
+    TransactionType.ESCROW_CANCEL,
+    TransactionType.ESCROW_CREATE,
+    TransactionType.ESCROW_FINISH,
+    TransactionType.PAYMENT_CHANNEL_CLAIM,
+    TransactionType.PAYMENT_CHANNEL_CREATE,
+    TransactionType.PAYMENT_CHANNEL_FUND,
+    TransactionType.CLAWBACK,
+    TransactionType.MPT_AUTHORIZE,
+    TransactionType.MPT_ISSUANCE_CREATE,
+    TransactionType.MPT_ISSUANCE_DESTROY,
+    TransactionType.MPT_ISSUANCE_SET,
+    TransactionType.TRUST_SET,
+    TransactionType.CREDENTIAL_ACCEPT,
+    TransactionType.CREDENTIAL_CREATE,
+    TransactionType.CREDENTIAL_DELETE,
+    TransactionType.ACCOUNT_SET,
+    TransactionType.SET_REGULAR_KEY,
+    TransactionType.SPONSORSHIP_TRANSFER
+  );
+
+  /**
+   * Validates the sponsorship fields ({@link #sponsor()} and {@link #sponsorFlags()}) on this transaction per XLS-0068.
+   * This runs on every concrete {@link Transaction} construction (including JSON deserialization).
+   *
+   * <p>{@link SponsorshipSet} and {@link SponsorshipTransfer} transactions are exempt from this validation
+   * because they use the {@code Sponsor} field differently - to specify the new sponsor in a sponsorship management
+   * operation, not to indicate who is sponsoring this transaction's fee/reserve.</p>
+   *
+   * <p>Per the spec:</p>
+   * <ul>
+   *   <li>If {@code Sponsor} is present, {@code SponsorFlags} MUST also be present</li>
+   *   <li>If {@code SponsorFlags} is present, at least one of {@code spfSponsorFee} or
+   *       {@code spfSponsorReserve} MUST be set</li>
+   *   <li>{@code SponsorFlags} MUST NOT be present if {@code Sponsor} is not present</li>
+   *   <li>{@code spfSponsorReserve} is only permitted for the allow-listed transaction types in
+   *       {@link #RESERVE_SPONSOR_ALLOWED_TYPES}, consistent with rippled's {@code isReserveSponsorAllowed}</li>
+   *   <li>{@code spfSponsorReserve} MUST NOT be combined with {@link #delegate()}, consistent with rippled's
+   *       {@code Transactor::checkSponsor} rejection of reserve sponsorship under permissioned delegation</li>
+   * </ul>
+   *
+   * <p>Additionally, per rippled's {@code Batch::preflight}, when this transaction is an inner transaction of a
+   * {@link Batch} transaction (i.e. {@code tfInnerBatchTxn} is set):</p>
+   * <ul>
+   *   <li>Fee sponsorship ({@code spfSponsorFee}) is not allowed.</li>
+   *   <li>An embedded {@link #sponsorSignature()}, if present, must be the "empty" placeholder form (no
+   *       {@code TxnSignature}, {@code Signers}, or {@code SigningPubKey}) — inner transactions never carry a
+   *       real sponsor signature.</li>
+   * </ul>
+   * <p>Conversely, outside of an inner Batch transaction, an empty {@link #sponsorSignature()} placeholder is not
+   * meaningful and is rejected.</p>
+   *
+   * @throws IllegalStateException if the sponsorship fields are invalid.
+   */
+  @Value.Check
+  default void checkSponsorshipFields() {
+    if (this instanceof SponsorshipSet || this instanceof SponsorshipTransfer) {
+      return;
+    }
+
+    Optional<Address> sponsor = sponsor();
+    Optional<SponsorFlags> sponsorFlags = sponsorFlags();
+    boolean isInnerBatchTxn = transactionFlags().tfInnerBatchTxn();
+
+    if (sponsorFlags.isPresent() && !sponsor.isPresent()) {
+      throw new IllegalStateException(
+        "SponsorFlags must not be present without Sponsor field. " +
+          "Per XLS-0068, SponsorFlags requires Sponsor to be set."
+      );
+    }
+
+    if (sponsor.isPresent() && !sponsorFlags.isPresent()) {
+      throw new IllegalStateException(
+        "Sponsor field requires SponsorFlags to be set. " +
+          "Per XLS-0068, at least one of spfSponsorFee or spfSponsorReserve must be specified."
+      );
+    }
+
+    if (sponsorFlags.isPresent()) {
+      SponsorFlags flags = sponsorFlags.get();
+      if (!flags.isValid()) {
+        throw new IllegalStateException(
+          "SponsorFlags must have at least one flag set (spfSponsorFee=0x01 or spfSponsorReserve=0x02) and " +
+            "no other flags. Per XLS-0068, at least one sponsorship type must be specified and any other flag is " +
+            "invalid. Current value: " + flags.getValue()
+        );
+      }
+
+      if (isInnerBatchTxn && flags.spfSponsorFee()) {
+        throw new IllegalStateException(
+          "Fee sponsorship (spfSponsorFee) is not allowed on an inner Batch transaction (tfInnerBatchTxn is set)."
+        );
+      }
+
+      if (flags.spfSponsorReserve() && !RESERVE_SPONSOR_ALLOWED_TYPES.contains(transactionType())) {
+        throw new IllegalStateException(
+          "Reserve sponsorship (spfSponsorReserve) is not allowed for transaction type " + transactionType() + ". " +
+            "Per rippled's isReserveSponsorAllowed, only a specific allow-list of transaction types may use " +
+            "spfSponsorReserve."
+        );
+      }
+
+      if (flags.spfSponsorReserve() && delegate().isPresent()) {
+        throw new IllegalStateException(
+          "Reserve sponsorship (spfSponsorReserve) must not be combined with the Delegate field. " +
+            "Per rippled's Transactor::checkSponsor, reserve sponsorship with permissioned delegation is disallowed."
+        );
+      }
+    }
+
+    sponsorSignature().ifPresent(sig -> {
+      boolean isEmptySponsorSignature = !sig.transactionSignature().isPresent() && !sig.signers().isPresent();
+      if (isInnerBatchTxn) {
+        if (!isEmptySponsorSignature) {
+          throw new IllegalStateException(
+            "SponsorSignature must omit TxnSignature and Signers on an inner Batch transaction " +
+              "(tfInnerBatchTxn is set); inner transactions never carry a real sponsor signature."
+          );
+        }
+      } else if (isEmptySponsorSignature) {
+        throw new IllegalStateException(
+          "SponsorSignature must include either TxnSignature or Signers unless this is an inner Batch " +
+            "transaction (tfInnerBatchTxn)."
+        );
+      } else if (!sponsor.isPresent()) {
+        // Per XLS-0068 section 8.3.1, a real (non-placeholder) SponsorSignature may only be present when the
+        // transaction is sponsored, i.e. Sponsor (and therefore SponsorFlags) must also be present. It is never
+        // valid to supply a SponsorSignature on its own.
+        throw new IllegalStateException(
+          "SponsorSignature must not be present without Sponsor and SponsorFlags. " +
+            "Per XLS-0068, a sponsored transaction must include Sponsor and SponsorFlags alongside " +
+            "SponsorSignature (SponsorSignature may only be omitted when using a pre-funded Sponsorship object)."
+        );
+      }
+    });
+  }
+
+  /**
+   * The delegate account that is sending the transaction on behalf of the {@link #account()}.
+   *
+   * <p>The way the {@code Delegate} field works is somewhat akin to {@code RegularKey}. The {@link #account()} field
+   * is the delegating account, the {@code Delegate} field is the delegate, and the {@link #signingPublicKey()} and
+   * {@link #transactionSignature()} are based on the delegate's keys.</p>
+   *
+   * <p>If a {@code Delegate} has multisign enabled, they can also use that multisign setup on their delegated
+   * transactions.</p>
+   *
+   * <p>The delegate will pay the fees on the transaction, to prevent a delegate from draining an account's XRP via
+   * fees. Only the {@link #account()}'s sequence number is incremented, not the {@code Delegate}'s.</p>
+   *
+   * <p>This field is part of the Permission Delegation feature (XLS-75).</p>
+   *
+   * @return An {@link Optional} {@link Address} of the delegate account.
+   *
+   * @see "https://github.com/XRPLF/XRPL-Standards/tree/master/XLS-0075-permission-delegation"
+   */
+  @JsonProperty("Delegate")
+  Optional<Address> delegate();
+
+  /**
+   * Validate that the {@link #delegate()} field is not the same as the {@link #account()} field.
+   */
+  @Value.Check
+  default void validateDelegateNotSameAsAccount() {
+    delegate().ifPresent(delegateAddress -> {
+      Preconditions.checkArgument(
+        !delegateAddress.equals(account()),
+        "Transaction: Delegate and Account must be different."
+      );
+    });
+  }
 
   @JsonAnyGetter
   @JsonInclude(Include.NON_ABSENT)

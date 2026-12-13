@@ -103,7 +103,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     //////////////////////
     // Then wait until the transaction gets committed to a validated ledger
@@ -132,7 +132,7 @@ public class EscrowIT extends AbstractIT {
       escrowFinish);
     SubmitResult<EscrowFinish> finishResult = xrplClient.submit(signedEscrowFinish);
     assertThat(finishResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(finishResult.transactionResult().transaction().transactionType(), finishResult.transactionResult().hash());
+    logSubmitResult(finishResult);
 
     //////////////////////
     // Wait for the EscrowFinish to get applied to a validated ledger
@@ -175,7 +175,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     //////////////////////
     // Then wait until the transaction gets committed to a validated ledger
@@ -208,7 +208,7 @@ public class EscrowIT extends AbstractIT {
       escrowCancel);
     SubmitResult<EscrowCancel> cancelResult = xrplClient.submit(signedEscrowCancel);
     assertThat(cancelResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(cancelResult.transactionResult().transaction().transactionType(), cancelResult.transactionResult().hash());
+    logSubmitResult(cancelResult);
 
     //////////////////////
     // Wait until the transaction enters a validated ledger
@@ -253,7 +253,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     //////////////////////
     // Then wait until the transaction gets committed to a validated ledger
@@ -289,7 +289,7 @@ public class EscrowIT extends AbstractIT {
       escrowFinish);
     SubmitResult<EscrowFinish> finishResult = xrplClient.submit(signedEscrowFinish);
     assertThat(finishResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(finishResult.transactionResult().transaction().transactionType(), finishResult.transactionResult().hash());
+    logSubmitResult(finishResult);
 
     //////////////////////
     // Wait until the transaction enters a validated ledger
@@ -335,7 +335,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     //////////////////////
     // Then wait until the transaction gets committed to a validated ledger
@@ -363,7 +363,7 @@ public class EscrowIT extends AbstractIT {
       escrowCancel);
     SubmitResult<EscrowCancel> cancelResult = xrplClient.submit(signedEscrowCancel);
     assertThat(cancelResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(cancelResult.transactionResult().transaction().transactionType(), cancelResult.transactionResult().hash());
+    logSubmitResult(cancelResult);
 
     //////////////////////
     // Wait until the transaction enters a validated ledger
@@ -418,7 +418,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     //////////////////////
     // Then wait until the transaction gets committed to a validated ledger
@@ -452,7 +452,7 @@ public class EscrowIT extends AbstractIT {
       escrowFinish);
     SubmitResult<EscrowFinish> finishResult = xrplClient.submit(signedEscrowFinish);
     assertThat(finishResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(finishResult.transactionResult().transaction().transactionType(), finishResult.transactionResult().hash());
+    logSubmitResult(finishResult);
 
     //////////////////////
     // Wait for the EscrowFinish to get applied to a validated ledger
@@ -508,7 +508,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     //////////////////////
     // Then wait until the transaction gets committed to a validated ledger
@@ -584,6 +584,7 @@ public class EscrowIT extends AbstractIT {
     FeeResult feeResult = xrplClient.fee();
     AccountInfoResult issuerAccountInfo = this.scanForResult(
       () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()));
+    final UnsignedInteger initialIssuerSeq = issuerAccountInfo.accountData().sequence();
 
     AccountSet enableLocking = AccountSet.builder().account(issuerKeyPair.publicKey().deriveAddress())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee()).sequence(issuerAccountInfo.accountData().sequence())
@@ -594,12 +595,14 @@ public class EscrowIT extends AbstractIT {
     SubmitResult<AccountSet> enableLockingResult = xrplClient.submit(signedEnableLocking);
     assertThat(enableLockingResult.engineResult()).isEqualTo("tesSUCCESS");
     this.scanForResult(
-      () -> this.getValidatedTransaction(enableLockingResult.transactionResult().hash(), AccountSet.class));
+      () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()),
+      info -> info.accountData().sequence().equals(initialIssuerSeq.plus(UnsignedInteger.ONE)));
 
     //////////////////////
     // Set a transfer rate on the issuer account (1% = 1,010,000,000)
     issuerAccountInfo = this.scanForResult(
-      () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress())
+      () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()),
+      info -> info.accountData().sequence().equals(initialIssuerSeq.plus(UnsignedInteger.ONE))
     );
 
     AccountSet setTransferRate = AccountSet.builder().account(issuerKeyPair.publicKey().deriveAddress())
@@ -612,7 +615,8 @@ public class EscrowIT extends AbstractIT {
     SubmitResult<AccountSet> setTransferRateResult = xrplClient.submit(signedSetTransferRate);
     assertThat(setTransferRateResult.engineResult()).isEqualTo("tesSUCCESS");
     this.scanForResult(
-      () -> this.getValidatedTransaction(setTransferRateResult.transactionResult().hash(), AccountSet.class));
+      () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()),
+      info -> info.accountData().sequence().equals(initialIssuerSeq.plus(UnsignedInteger.valueOf(2))));
 
     //////////////////////
     // Create trustlines from sender and receiver to issuer
@@ -654,7 +658,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     final TransactionResult<EscrowCreate> result = this.scanForResult(
       () -> this.getValidatedTransaction(createResult.transactionResult().hash(), EscrowCreate.class)
@@ -700,7 +704,7 @@ public class EscrowIT extends AbstractIT {
     );
     SubmitResult<EscrowFinish> finishResult = xrplClient.submit(signedEscrowFinish);
     assertThat(finishResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(finishResult.transactionResult().transaction().transactionType(), finishResult.transactionResult().hash());
+    logSubmitResult(finishResult);
 
     this.scanForResult(() -> this.getValidatedTransaction(finishResult.transactionResult().hash(), EscrowFinish.class));
   }
@@ -718,6 +722,7 @@ public class EscrowIT extends AbstractIT {
     FeeResult feeResult = xrplClient.fee();
     AccountInfoResult issuerAccountInfo = this.scanForResult(
       () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()));
+    final UnsignedInteger initialIssuerSeq = issuerAccountInfo.accountData().sequence();
 
     // Enable locking and set 1% transfer rate in one transaction
     AccountSet enableLockingAndSetRate = AccountSet.builder().account(issuerKeyPair.publicKey().deriveAddress())
@@ -731,7 +736,8 @@ public class EscrowIT extends AbstractIT {
     SubmitResult<AccountSet> enableLockingAndSetRateResult = xrplClient.submit(signedEnableLockingAndSetRate);
     assertThat(enableLockingAndSetRateResult.engineResult()).isEqualTo("tesSUCCESS");
     this.scanForResult(
-      () -> this.getValidatedTransaction(enableLockingAndSetRateResult.transactionResult().hash(), AccountSet.class));
+      () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()),
+      info -> info.accountData().sequence().equals(initialIssuerSeq.plus(UnsignedInteger.ONE)));
 
     //////////////////////
     // Create trustlines from sender and receiver to issuer
@@ -767,7 +773,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     final TransactionResult<EscrowCreate> result = this.scanForResult(
       () -> this.getValidatedTransaction(createResult.transactionResult().hash(), EscrowCreate.class)
@@ -790,7 +796,8 @@ public class EscrowIT extends AbstractIT {
     //////////////////////
     // Change the issuer's transfer rate to 2% AFTER the escrow was created
     issuerAccountInfo = this.scanForResult(
-      () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()));
+      () -> this.getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()),
+      info -> info.accountData().sequence().equals(initialIssuerSeq.plus(UnsignedInteger.valueOf(2))));
 
     AccountSet changeTransferRate = AccountSet.builder().account(issuerKeyPair.publicKey().deriveAddress())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee()).sequence(issuerAccountInfo.accountData().sequence())
@@ -841,7 +848,7 @@ public class EscrowIT extends AbstractIT {
       escrowFinish);
     SubmitResult<EscrowFinish> finishResult = xrplClient.submit(signedEscrowFinish);
     assertThat(finishResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(finishResult.transactionResult().transaction().transactionType(), finishResult.transactionResult().hash());
+    logSubmitResult(finishResult);
 
     this.scanForResult(() -> this.getValidatedTransaction(finishResult.transactionResult().hash(), EscrowFinish.class));
 
@@ -953,7 +960,7 @@ public class EscrowIT extends AbstractIT {
       escrowCreate);
     SubmitResult<EscrowCreate> createResult = xrplClient.submit(signedEscrowCreate);
     assertThat(createResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(createResult.transactionResult().transaction().transactionType(), createResult.transactionResult().hash());
+    logSubmitResult(createResult);
 
     TransactionResult<EscrowCreate> result = this.scanForResult(
       () -> this.getValidatedTransaction(createResult.transactionResult().hash(), EscrowCreate.class));
@@ -979,7 +986,7 @@ public class EscrowIT extends AbstractIT {
       escrowFinish);
     SubmitResult<EscrowFinish> finishResult = xrplClient.submit(signedEscrowFinish);
     assertThat(finishResult.engineResult()).isEqualTo("tesSUCCESS");
-    logInfo(finishResult.transactionResult().transaction().transactionType(), finishResult.transactionResult().hash());
+    logSubmitResult(finishResult);
 
     this.scanForResult(() -> this.getValidatedTransaction(finishResult.transactionResult().hash(), EscrowFinish.class));
   }

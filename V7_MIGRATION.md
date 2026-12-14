@@ -56,6 +56,8 @@ Version 7.0.0 introduces several breaking changes:
 22. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
     `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
     `A-F`.
+23. **`BcSignatureService` takes signer `Supplier`s instead of signer instances** — the constructor that accepted an
+    `Ed25519Signer` and an `ECDSASigner` is removed.
 
 ## Breaking Changes
 
@@ -971,6 +973,34 @@ UnsignedByteArray.fromHex("\uFB00");       // 0xFF
 UnsignedByteArray.fromHex("AA");
 UnsignedByteArray.fromHex("FF");
 ```
+
+### 23. `BcSignatureService` takes signer `Supplier`s instead of signer instances
+
+The `BcSignatureService(SignatureUtils, Ed25519Signer, ECDSASigner)` constructor is removed. BouncyCastle signers
+hold a reference to the last key they were initialized with, so a signer held by the service kept the most recently
+used private key reachable for as long as the service was, even after the caller destroyed its `PrivateKey`. The
+service now obtains a signer for each sign or verify operation from a `Supplier`.
+
+The no-argument constructor is unchanged. Code that passed its own signers should pass suppliers that create them:
+
+```java
+// Before (v6.x.x):
+SignatureService<PrivateKey> signatureService = new BcSignatureService(
+  signatureUtils,
+  new Ed25519Signer(),
+  new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+);
+
+// After (v7.0.0):
+SignatureService<PrivateKey> signatureService = new BcSignatureService(
+  signatureUtils,
+  Ed25519Signer::new,
+  () -> new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+);
+```
+
+Each supplier should return a new signer on every call. A supplier that returns a shared instance restores the old
+behavior, including the retained key.
 
 ## Backward Compatibility
 

@@ -35,8 +35,10 @@ import static org.xrpl.xrpl4j.crypto.TestConstants.ED_PUBLIC_KEY;
 
 import com.google.common.io.BaseEncoding;
 import org.assertj.core.util.Sets;
+import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.signers.ECDSASigner;
 import org.bouncycastle.crypto.signers.Ed25519Signer;
+import org.bouncycastle.crypto.signers.HMacDSAKCalculator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
@@ -57,6 +59,9 @@ import org.xrpl.xrpl4j.model.transactions.Transaction;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Unit tests for {@link BcSignatureService}.
@@ -116,7 +121,7 @@ class BcSignatureServiceTest {
     }
     when(ecdsaSignerMock.generateSignature(any())).thenReturn(bigInts);
 
-    this.signatureService = new BcSignatureService(signatureUtilsMock, ed25519SignerMock, ecdsaSignerMock);
+    this.signatureService = new BcSignatureService(signatureUtilsMock, () -> ed25519SignerMock, () -> ecdsaSignerMock);
   }
 
   @Test
@@ -128,10 +133,72 @@ class BcSignatureServiceTest {
 
   @Test
   void constructorWithNulls() {
-    // 4-arg Constructor
-    assertThrows(NullPointerException.class, () -> new BcSignatureService(null, ed25519SignerMock, ecdsaSignerMock));
-    assertThrows(NullPointerException.class, () -> new BcSignatureService(signatureUtilsMock, null, ecdsaSignerMock));
-    assertThrows(NullPointerException.class, () -> new BcSignatureService(signatureUtilsMock, ed25519SignerMock, null));
+    final Supplier<Ed25519Signer> ed25519SignerSupplier = () -> ed25519SignerMock;
+    final Supplier<ECDSASigner> ecdsaSignerSupplier = () -> ecdsaSignerMock;
+
+    assertThrows(NullPointerException.class,
+      () -> new BcSignatureService(null, ed25519SignerSupplier, ecdsaSignerSupplier));
+    assertThrows(NullPointerException.class,
+      () -> new BcSignatureService(signatureUtilsMock, null, ecdsaSignerSupplier));
+    assertThrows(NullPointerException.class,
+      () -> new BcSignatureService(signatureUtilsMock, ed25519SignerSupplier, null));
+  }
+
+  /**
+   * BouncyCastle signers hold a reference to the last key they were initialized with, so the service must obtain a
+   * signer per operation instead of holding one that would keep a private key reachable after signing.
+   */
+  @Test
+  void signObtainsNewEd25519SignerPerOperation() {
+    final List<Ed25519Signer> suppliedSigners = new ArrayList<>();
+    final BcSignatureService service = new BcSignatureService(
+      signatureUtilsMock,
+      () -> {
+        final Ed25519Signer signer = new Ed25519Signer();
+        suppliedSigners.add(signer);
+        return signer;
+      },
+      () -> ecdsaSignerMock
+    );
+
+    final Payment payment = paymentWithFee();
+    final SingleSignedTransaction<Payment> first = service.sign(ed25519KeyPair.privateKey(), payment);
+    assertThat(suppliedSigners).hasSize(1);
+    final SingleSignedTransaction<Payment> second = service.sign(ed25519KeyPair.privateKey(), payment);
+    assertThat(suppliedSigners).hasSize(2);
+    assertThat(suppliedSigners.get(0)).isNotSameAs(suppliedSigners.get(1));
+
+    // Ed25519 is deterministic, so independent signers must agree.
+    assertThat(first.signature()).isEqualTo(second.signature());
+    verifyNoMoreInteractions(ecdsaSignerMock);
+  }
+
+  /**
+   * See {@link #signObtainsNewEd25519SignerPerOperation()}.
+   */
+  @Test
+  void signObtainsNewEcdsaSignerPerOperation() {
+    final List<ECDSASigner> suppliedSigners = new ArrayList<>();
+    final BcSignatureService service = new BcSignatureService(
+      signatureUtilsMock,
+      () -> ed25519SignerMock,
+      () -> {
+        final ECDSASigner signer = new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()));
+        suppliedSigners.add(signer);
+        return signer;
+      }
+    );
+
+    final Payment payment = paymentWithFee();
+    final SingleSignedTransaction<Payment> first = service.sign(secp256k1KeyPair.privateKey(), payment);
+    assertThat(suppliedSigners).hasSize(1);
+    final SingleSignedTransaction<Payment> second = service.sign(secp256k1KeyPair.privateKey(), payment);
+    assertThat(suppliedSigners).hasSize(2);
+    assertThat(suppliedSigners.get(0)).isNotSameAs(suppliedSigners.get(1));
+
+    // Signing uses RFC-6979 deterministic nonces, so independent signers must agree.
+    assertThat(first.signature()).isEqualTo(second.signature());
+    verifyNoMoreInteractions(ed25519SignerMock);
   }
 
   // /////////////////

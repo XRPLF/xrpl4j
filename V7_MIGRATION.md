@@ -42,7 +42,13 @@ Version 7.0.0 introduces several breaking changes:
 16. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
     `IllegalArgumentException` instead of failing with `StringIndexOutOfBoundsException` or moving the cursor out of
     range.
-17. **XChainBridge support removed** — the XChain transactions, ledger objects, flags, wrappers and attestation
+17. **`PrivateKey` rejects out-of-range secp256k1 keys** — constructing a secp256k1 `PrivateKey` from zero or from a
+    value at or above the curve order throws `IllegalArgumentException`.
+18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
+    throwing, and accepts only the canonical DER encoding of a signature.
+19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
+    whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+20. **XChainBridge support removed** — the XChain transactions, ledger objects, flags, wrappers and attestation
     signing methods are gone, because xrpld removed the `XChainBridge` amendment.
 
 ## Breaking Changes
@@ -726,34 +732,157 @@ Code that used `skip` with a negative argument to rewind the parser has no repla
 over the same hex instead. Code that skipped past the end and relied on a later `read` to fail should expect the
 `IllegalArgumentException` from `skip` itself.
 
-### 17. XChainBridge support removed
+### 17. `PrivateKey` rejects out-of-range secp256k1 keys
+
+A secp256k1 private key is a scalar in the range `[1, N-1]`, where `N` is the order of the curve
+(`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`). `PrivateKey` previously accepted any 32 bytes
+for a secp256k1 key and left the range check to whichever signing or key-derivation code later consumed the key.
+`PrivateKey.fromNaturalBytes()`, `PrivateKey.fromPrefixedBytes()`, and the deprecated `PrivateKey.of()` now throw
+`IllegalArgumentException` when the key type is secp256k1 and the value is zero or is greater than or equal to `N`:
+
+```
+secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve.
+```
+
+ed25519 keys are unaffected, because every 32-byte value is a valid ed25519 private key. Keys derived from a `Seed`
+are always in range, so this only affects callers that supply raw secp256k1 key bytes.
+
+**Migration:**
+
+No change is needed for valid keys. Code that builds a secp256k1 `PrivateKey` from untrusted or placeholder bytes
+(for example, an all-zero or all-`0xFF` value in a test fixture) must supply an in-range value, or handle the
+exception:
+
+```java
+// Before (v6.x.x): succeeds, and fails later (or not at all) when the key is used.
+PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+
+// After (v7.0.0):
+try {
+  PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+} catch (IllegalArgumentException e) {
+  // handle an invalid secp256k1 private key
+}
+```
+
+### 18. secp256k1 signature verification returns `false` for malformed or non-canonical signatures
+
+Verifying a secp256k1 signature through `BcSignatureService` or `BcDerivedKeySignatureService` (`verify()` and
+`verifyMultiSigned()`) previously threw an unchecked exception for most invalid signature encodings. Which
+exception depended on the bytes: `IllegalArgumentException` for a well-formed but non-canonical signature (for
+example a high-S value), and `ClassCastException`, `ArrayIndexOutOfBoundsException`, `NullPointerException`, or a
+`RuntimeException` wrapping an `IOException` for bytes that are not a DER signature at all. All of these now
+return `false`.
+
+For `verifyMultiSigned()`, this means one signer with an unparseable signature no longer makes the whole call
+throw. That signer is counted as invalid, and the result depends on whether the remaining signers meet
+`minSigners`.
+
+Verification is also stricter about the encoding. A signature is accepted only if its bytes are the single
+canonical DER encoding of `r` and `s`, which is the rule xrpld applies. Previously, a valid `r` and `s` wrapped
+in a different encoding verified as `true`: trailing bytes after the SEQUENCE, a long-form length, extra elements
+after `s`, or an `r` or `s` missing its leading `0x00` byte. xrpld rejects all of these, and `verify()` now
+returns `false` for them.
+
+Signing is unchanged, and Ed25519 verification already returned `false` for malformed signatures.
+
+`EcDsaSignature.fromDer(byte[])` follows the same rules. It never returns `null` (it used to for a SEQUENCE
+whose elements were not INTEGERs) and throws `IllegalArgumentException` for every input that is not a canonical
+DER signature, in place of the mix of exception types listed above.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+boolean valid;
+try {
+  valid = signatureService.verify(signer, transaction);
+} catch (IllegalArgumentException e) {
+  valid = false; // non-canonical signature
+}
+
+// After (v7.0.0):
+boolean valid = signatureService.verify(signer, transaction);
+```
+
+Code that relied on the exception to tell a non-canonical signature apart from a signature that does not match
+should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
+message naming the rule that failed.
+
+### 19. Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed
+
+The deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` constants have been removed. Use
+`BcKeyUtils.PARAMS` (an `ECDomainParameters`) instead. The rest of the `Secp256k1` interface (`SECP256K1_PREFIX`,
+`toUnsignedByteArray()`, and `withZeroPrefixPadding()`) is unchanged.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+ECDomainParameters params = Secp256k1.EC_DOMAIN_PARAMETERS;
+X9ECParameters x9Params = Secp256k1.EC_PARAMETERS;
+
+// After (v7.0.0)
+ECDomainParameters params = BcKeyUtils.PARAMS;
+X9ECParameters x9Params = CustomNamedCurves.getByName("secp256k1"); // only if an X9ECParameters is really needed
+```
+
+The replacement is not the same curve object type. The removed constants were built from BouncyCastle's
+`SECNamedCurves`, whose `getCurve()` returns a generic `ECCurve.Fp` (`BigInteger` field arithmetic).
+`BcKeyUtils.PARAMS` uses BouncyCastle's `SecP256K1Curve` (fixed-limb field arithmetic), which is faster and is the
+curve on which BouncyCastle's constant-time scalar multiplication has value-independent timing. Seed-based secp256k1
+key derivation in `Seed` now runs on this curve too.
+
+The two curves describe the same group, so derived keys, addresses, signatures, and point encodings are identical, and
+`ECCurve.equals()` / `ECPoint.equals()` return `true` across them. Most callers only need the rename. Two patterns need
+more care:
+
+- `SecP256K1Curve` extends `ECCurve.AbstractFp`, not `ECCurve.Fp`, so casting `BcKeyUtils.PARAMS.getCurve()` to
+  `ECCurve.Fp` throws `ClassCastException`.
+- `ECPoint.add()` and `ECPoint.subtract()` throw `ClassCastException` when one point comes from `BcKeyUtils.PARAMS` and
+  the other from a generic curve such as `SECNamedCurves.getByName("secp256k1")`. Import the foreign point first:
+
+```java
+ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
+ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
+```
+
+### 20. XChainBridge support removed
 
 xrpld removed the `XChainBridge` amendment ([XRPLF/rippled#8255](https://github.com/XRPLF/rippled/pull/8255)). It was
 never enabled on Mainnet, Testnet or Devnet. Most XChain types in xrpl4j were marked `@Beta`, but
-`XChainModifyBridgeFlags` and the codec's `XChainBridgeType` were not. The following are removed:
+`XChainModifyBridgeFlags`, the codec's `XChainBridgeType`, and the `XChainClaimId` and `XChainCount` Jackson serializers
+were not. The following are removed:
 
 - Transactions `XChainAccountCreateCommit`, `XChainAddAccountCreateAttestation`, `XChainAddClaimAttestation`,
   `XChainClaim`, `XChainCommit`, `XChainCreateBridge`, `XChainCreateClaimId` and `XChainModifyBridge`, their
   `TransactionType` constants, and `XChainModifyBridgeFlags`.
 - Ledger objects `BridgeObject`, `XChainOwnedClaimIdObject` and `XChainOwnedCreateAccountClaimIdObject`, their
   `LedgerEntryType` and `MetaLedgerEntryType` constants, and their `Meta*` counterparts.
-- `XChainBridge`, `XChainClaimId`, `XChainCount`, `Attestation`, `AttestationClaim` and `AttestationCreateAccount`.
+- In `model.ledger`: `Attestation`, `AttestationClaim` and `AttestationCreateAccount`; and `XChainClaimAttestation`,
+  `XChainClaimProofSig`, `XChainCreateAccountAttestation` and `XChainCreateAccountProofSig` with their `Meta*`
+  counterparts.
+- `XChainBridge`, `XChainClaimId` and `XChainCount` in `model.transactions`, and the `XChainClaimIdSerializer`,
+  `XChainClaimIdDeserializer`, `XChainCountSerializer` and `XChainCountDeserializer` Jackson modules.
+- The codec's `XChainBridge` JSON type and `XChainBridgeType`.
 - `LedgerEntryRequestParams.bridge(...)`, `bridgeAccount()` and `bridge()`.
 - `TransactionSigner.sign(P, Attestation)` and `SignatureUtils.toSignableBytes(Attestation)`.
 
-**Migration:** delete code that uses these types. A custom `TransactionSigner` or `SignatureService` implementation
-must also delete its `sign(P, Attestation)` override, since the interface no longer declares it.
+Two behaviours change:
 
-An XChain transaction from an old ledger still deserializes, as an `UnknownTransaction` whose `unknownFields()` hold its
-XChain fields. An XChain ledger entry in transaction metadata deserializes as a `MetaUnknownObject`, which keeps none of
-its fields, so they can't be read and are dropped if the metadata is serialized again.
+- `LedgerEntryType.forValue()` throws `IllegalArgumentException` for `"Bridge"`, `"XChainOwnedClaimID"` and
+  `"XChainOwnedCreateAccountClaimID"`.
+- These ledger entries now deserialize as `UnknownLedgerObject` from `account_objects` and `ledger_entry`.
+
+**Migration:** delete code that uses these types. A custom `TransactionSigner` or `SignatureService` implementation must
+also delete its `sign(P, Attestation)` override, since the interface no longer declares it.
 
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.
 - The `Issue.XRP` constant is still available and works the same way.
 - All `TransactionSigner` method signatures are unchanged except the removed `sign(P, Attestation)` (see
-  [XChainBridge support removed](#17-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,
+  [XChainBridge support removed](#20-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,
   `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and `counterpartyMultiSign()`) now
   reject a transaction with a zero `fee()`; see [Transaction Fee Model](#3-transaction-fee-model) above.
 

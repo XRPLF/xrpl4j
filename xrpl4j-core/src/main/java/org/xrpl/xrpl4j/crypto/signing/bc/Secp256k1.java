@@ -21,41 +21,17 @@ package org.xrpl.xrpl4j.crypto.signing.bc;
  */
 
 import com.google.common.base.Preconditions;
-import org.bouncycastle.asn1.sec.SECNamedCurves;
-import org.bouncycastle.asn1.x9.X9ECParameters;
-import org.bouncycastle.crypto.params.ECDomainParameters;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByte;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
-import org.xrpl.xrpl4j.crypto.keys.bc.BcKeyUtils;
 
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
  * Static constants for Secp256k1 operations.
  */
 public interface Secp256k1 {
-
-  /**
-   * Elliptic Curve parameters for the curve named `secp256k1`.
-   *
-   * @deprecated This interface is deprecated in-favor of {@link BcKeyUtils#PARAMS}.
-   */
-  @Deprecated
-  X9ECParameters EC_PARAMETERS = SECNamedCurves.getByName("secp256k1");
-
-  /**
-   * Elliptic Curve domain parameters for the curve named `secp256k1`.
-   *
-   * @deprecated This interface is deprecated in-favor of {@link BcKeyUtils#PARAMS}.
-   */
-  @Deprecated
-  ECDomainParameters EC_DOMAIN_PARAMETERS = new ECDomainParameters(
-    EC_PARAMETERS.getCurve(),
-    EC_PARAMETERS.getG(),
-    EC_PARAMETERS.getN(),
-    EC_PARAMETERS.getH()
-  );
 
   /**
    * Private keys (whether from the ed25519 or secp256k1 curves) have 32 bytes naturally. At the same time, secp256k1
@@ -102,38 +78,60 @@ public interface Secp256k1 {
     Preconditions.checkArgument(minFinalByteLength >= 0, "minFinalByteLength must not be negative");
 
     // Return the `amount` as an UnsignedByteArray, but with the proper zero-byte prefix padding.
-    return withZeroPrefixPadding(amount.toByteArray(), minFinalByteLength);
+    final byte[] amountBytes = amount.toByteArray();
+    try {
+      return withZeroPrefixPadding(amountBytes, minFinalByteLength);
+    } finally {
+      Arrays.fill(amountBytes, (byte) 0); // <- Only a working copy, which may hold private key material.
+    }
   }
 
   /**
    * Construct a new {@link UnsignedByteArray} that contains the bytes from {@code bytes}, but with enough `0x00` prefix
-   * padding bytes such that the final length of the returned value is {@code minFinalByteLength}.
+   * padding bytes such that the final length of the returned value is at least {@code minFinalByteLength}.
+   *
+   * <p>WARNING: This function treats {@code bytes} as an unsigned value, and has no way to detect bytes that were
+   * produced from a negative number. For example, {@code BigInteger.valueOf(-1).toByteArray()} is the single byte
+   * `0xFF`, which this function pads to the unsigned value 255. To convert a {@link BigInteger} (e.g., a secp256k1
+   * private key scalar), use {@link #toUnsignedByteArray(BigInteger, int)} instead, which rejects negative values.
    *
    * @param bytes              An {@link UnsignedByteArray} to zero-pad.
-   * @param minFinalByteLength The minimum length, in bytes, that the final result must be zero-byte prefix-padded to.
-   *                           If this number is greater-than {@code #length}, then this value will be reduced to
-   *                           {@code #length}.
+   * @param minFinalByteLength The minimum length, in bytes, of the final result. If {@code bytes} is shorter than this
+   *                           number, the result is zero-byte prefix-padded to this length. If {@code bytes} is
+   *                           already this long or longer, no padding is added and the result has the same length as
+   *                           {@code bytes}.
    *
-   * @return A copy of this {@link UnsignedByteArray} that has been zero-byte prefix-padded such that its final length
-   *   is at least {@code minFinalByteLength}.
+   * @return A new {@link UnsignedByteArray} containing {@code bytes}, zero-byte prefix-padded such that its length is
+   *   at least {@code minFinalByteLength}.
    */
   static UnsignedByteArray withZeroPrefixPadding(final UnsignedByteArray bytes, int minFinalByteLength) {
     Preconditions.checkArgument(minFinalByteLength >= 0, "minFinalByteLength must not be negative");
 
-    return withZeroPrefixPadding(bytes.toByteArray(), minFinalByteLength);
+    final byte[] bytesCopy = bytes.toByteArray();
+    try {
+      return withZeroPrefixPadding(bytesCopy, minFinalByteLength);
+    } finally {
+      Arrays.fill(bytesCopy, (byte) 0); // <- Only a working copy, which may hold private key material.
+    }
   }
 
   /**
    * Construct a new {@link UnsignedByteArray} that contains the bytes from {@code bytes}, but with enough `0x00` prefix
-   * padding bytes such that the final length of the returned value is {@code minFinalByteLength}.
+   * padding bytes such that the final length of the returned value is at least {@code minFinalByteLength}.
+   *
+   * <p>WARNING: This function treats {@code bytes} as an unsigned value, and has no way to detect bytes that were
+   * produced from a negative number. For example, {@code BigInteger.valueOf(-1).toByteArray()} is the single byte
+   * `0xFF`, which this function pads to the unsigned value 255. To convert a {@link BigInteger} (e.g., a secp256k1
+   * private key scalar), use {@link #toUnsignedByteArray(BigInteger, int)} instead, which rejects negative values.
    *
    * @param bytes              A byte array to zero-pad.
-   * @param minFinalByteLength The minimum length, in bytes, that the final result must be zero-byte prefix-padded to.
-   *                           If this number is greater-than {@code #length}, then this value will be reduced to
-   *                           {@code #length}.
+   * @param minFinalByteLength The minimum length, in bytes, of the final result. If {@code bytes} is shorter than this
+   *                           number, the result is zero-byte prefix-padded to this length. If {@code bytes} is
+   *                           already this long or longer, no padding is added and the result has the same length as
+   *                           {@code bytes}.
    *
-   * @return A copy of this {@link UnsignedByteArray} that has been zero-byte prefix-padded such that its final length
-   *   is at least {@code minFinalByteLength}.
+   * @return A new {@link UnsignedByteArray} containing {@code bytes}, zero-byte prefix-padded such that its length is
+   *   at least {@code minFinalByteLength}.
    */
   static UnsignedByteArray withZeroPrefixPadding(final byte[] bytes, int minFinalByteLength) {
     Preconditions.checkArgument(minFinalByteLength >= 0, "minFinalByteLength must not be negative");
@@ -145,7 +143,11 @@ public interface Secp256k1 {
     final int numPadBytes = minFinalByteLength - bytes.length; // <-- numPadBytes will never be negative
     byte[] resultBytes = new byte[minFinalByteLength];
     System.arraycopy(bytes, 0, resultBytes, numPadBytes, bytes.length);
-    return UnsignedByteArray.of(resultBytes);
+    try {
+      return UnsignedByteArray.of(resultBytes); // <- Copies the bytes into its own backing list.
+    } finally {
+      Arrays.fill(resultBytes, (byte) 0); // <- Only a working copy, which may hold private key material.
+    }
   }
 
 }

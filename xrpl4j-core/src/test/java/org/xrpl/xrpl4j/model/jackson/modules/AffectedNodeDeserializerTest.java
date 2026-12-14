@@ -162,6 +162,24 @@ class AffectedNodeDeserializerTest extends AbstractJsonTest {
   }
 
   @Test
+  void deserializeNullLedgerEntryType() {
+    String json = "{\"CreatedNode\":{\"LedgerEntryType\":null,\"LedgerIndex\":\"" + LEDGER_INDEX + "\"}}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(json, AffectedNode.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("LedgerEntryType of CreatedNode must be a string, but was a JSON null");
+  }
+
+  @Test
+  void deserializeNullNodeValue() {
+    String json = "{\"CreatedNode\":null}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(json, AffectedNode.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("CreatedNode must be a JSON object");
+  }
+
+  @Test
   void deserializeNonObjectNodeValue() {
     String json = "{\"CreatedNode\":\"not-an-object\"}";
 

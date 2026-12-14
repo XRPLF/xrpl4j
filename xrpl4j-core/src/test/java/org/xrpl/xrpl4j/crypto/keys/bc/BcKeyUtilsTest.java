@@ -24,7 +24,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 
 import com.google.common.io.BaseEncoding;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.xrpl.xrpl4j.codec.addresses.Base58;
+import org.xrpl.xrpl4j.codec.addresses.KeyType;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteTestUtils;
 import org.xrpl.xrpl4j.crypto.keys.PrivateKey;
@@ -177,6 +180,40 @@ class BcKeyUtilsTest {
     // To Public Key
     PublicKey publicKey = BcKeyUtils.toPublicKey(edPrivateKey);
     assertThat(publicKey.base16Value()).isEqualTo("ED" + ED_PUBLIC_KEY_HEX);
+  }
+
+  @Test
+  void toEd25519PrivateKeyParamsDestroysIntermediateKeyCopy() {
+    final PrivateKey privateKey = spy(PrivateKey.fromNaturalBytes(
+      UnsignedByteArray.of(BaseEncoding.base16().decode(ED_PRIVATE_KEY_HEX)), KeyType.ED25519
+    ));
+    final UnsignedByteArray naturalBytesCopy = UnsignedByteArray.of(BaseEncoding.base16().decode(ED_PRIVATE_KEY_HEX));
+    doReturn(naturalBytesCopy).when(privateKey).naturalBytes();
+
+    final Ed25519PrivateKeyParameters converted = BcKeyUtils.toEd25519PrivateKeyParams(privateKey);
+
+    // The converted parameters must still hold the key...
+    assertThat(BaseEncoding.base16().encode(converted.getEncoded())).isEqualTo(ED_PRIVATE_KEY_HEX);
+    // ...but the intermediate copy handed out by the PrivateKey must not.
+    assertThat(naturalBytesCopy.isDestroyed()).isTrue();
+    assertThat(naturalBytesCopy.length()).isZero();
+  }
+
+  @Test
+  void toEcPrivateKeyParamsDestroysIntermediateKeyCopy() {
+    final PrivateKey privateKey = spy(PrivateKey.fromNaturalBytes(
+      UnsignedByteArray.of(BaseEncoding.base16().decode(EC_PRIVATE_KEY_HEX)), KeyType.SECP256K1
+    ));
+    final UnsignedByteArray naturalBytesCopy = UnsignedByteArray.of(BaseEncoding.base16().decode(EC_PRIVATE_KEY_HEX));
+    doReturn(naturalBytesCopy).when(privateKey).naturalBytes();
+
+    final ECPrivateKeyParameters converted = BcKeyUtils.toEcPrivateKeyParams(privateKey);
+
+    // The converted parameters must still hold the key...
+    assertThat(converted.getD()).isEqualTo(EC_PRIVATE_KEY_BIGINTEGER);
+    // ...but the intermediate copy handed out by the PrivateKey must not.
+    assertThat(naturalBytesCopy.isDestroyed()).isTrue();
+    assertThat(naturalBytesCopy.length()).isZero();
   }
 
   ///////////////////

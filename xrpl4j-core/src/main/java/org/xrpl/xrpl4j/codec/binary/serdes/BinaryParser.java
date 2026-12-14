@@ -30,8 +30,6 @@ import org.xrpl.xrpl4j.codec.binary.definitions.FieldInstance;
 import org.xrpl.xrpl4j.codec.binary.types.FieldWithValue;
 import org.xrpl.xrpl4j.codec.binary.types.SerializedType;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -141,22 +139,26 @@ public class BinaryParser {
    *
    * @return An {@link UnsignedByteArray}.
    *
-   * @throws IllegalArgumentException if {@code bytesToRead} is larger than the number of bytes that remain. The
-   *                                  cursor does not move in that case.
+   * @throws IllegalArgumentException if {@code bytesToRead} is negative or larger than the number of bytes that
+   *                                  remain. The cursor does not move in that case.
    */
   public UnsignedByteArray read(int bytesToRead) {
+    if (bytesToRead < 0) {
+      throw new IllegalArgumentException("bytesToRead must not be negative, but was " + bytesToRead);
+    }
     int remainingBytes = remainingBytes();
     if (bytesToRead > remainingBytes) {
       throw new IllegalArgumentException(
         "tried to read " + bytesToRead + " byte(s) but only " + remainingBytes + " remain"
       );
     }
-    List<UnsignedByte> result = new ArrayList<>();
-    for (int i = 0; i < bytesToRead; i++) {
-      result.add(peek());
-      skip(1);
-    }
-    return new UnsignedByteArray(result);
+    // `fromHex` allocates each `UnsignedByte` exactly once. Building a `List` here and handing it to the public
+    // `UnsignedByteArray` constructor would allocate every byte twice, because that constructor defensively copies.
+    final UnsignedByteArray result = UnsignedByteArray.fromHex(
+      hex.substring(cursor, cursor + bytesToRead * BYTE_HEX_LENGTH)
+    );
+    skip(bytesToRead);
+    return result;
   }
 
   public UnsignedLong readUInt8() {

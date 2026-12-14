@@ -34,7 +34,6 @@ import org.xrpl.xrpl4j.model.transactions.Marker;
 
 import java.util.List;
 import java.util.Optional;
-import javax.annotation.Nullable;
 
 /**
  * The result of an account_channels rippled call.

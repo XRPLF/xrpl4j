@@ -21,10 +21,12 @@ package org.xrpl.xrpl4j.crypto.keys;
  */
 
 import com.google.common.base.Preconditions;
+import com.google.common.io.BaseEncoding;
 import org.xrpl.xrpl4j.codec.addresses.KeyType;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByte;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -64,6 +66,14 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
    */
   public static final int LENGTH = 32;
 
+  /**
+   * The order (N) of the secp256k1 curve, as 32 big-endian bytes. Valid secp256k1 private keys are in the range
+   * [1, N-1].
+   */
+  private static final byte[] SECP256K1_N = BaseEncoding.base16().decode(
+    "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141"
+  );
+
   private final UnsignedByteArray value;
 
   private final KeyType keyType;
@@ -99,16 +109,26 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
     ));
 
     final UnsignedByte prefixByte = value.get(0); // <-- relies upon the above length check.
+    final KeyType keyType;
     if (ED2559_PREFIX.equals(prefixByte)) {
-      return new PrivateKey(value.slice(1, 33), KeyType.ED25519);
+      keyType = KeyType.ED25519;
     } else if (SECP256K1_PREFIX.equals(prefixByte)) {
-      return new PrivateKey(value.slice(1, 33), KeyType.SECP256K1);
+      keyType = KeyType.SECP256K1;
     } else {
       throw new IllegalArgumentException(String.format(
         "PrivateKey construction requires 32 natural bytes plug a one-byte prefix value of either `0xED` for ed25519 " +
           "private keys or `0x00` for secp256k1 private keys. Input byte length was %s bytes with a prefixByte value " +
           "of `0x%s`", value.length(), prefixByte.hexValue())
       );
+    }
+
+    // `slice` returns a copy of the key bytes, and the constructor copies them again. Nothing else can reach this
+    // intermediate copy, so zero it here whether the key was accepted or rejected.
+    final UnsignedByteArray naturalBytes = value.slice(1, 33);
+    try {
+      return new PrivateKey(naturalBytes, keyType);
+    } finally {
+      naturalBytes.destroy();
     }
   }
 
@@ -148,13 +168,46 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
       "Byte values passed to this constructor must be 32 bytes long, with no prefix."
     );
 
-    // NOTE: We do not do any further sanity checking of `value` (e.g., converting to a BigInteger and checking if it's
-    // in the proper range of [1, N-1]) on grounds that any particular underlying implementation will enforce these
-    // invariants for us, and will likely be more correct than we would.
+    // Copy the supplied bytes so that this PrivateKey shares no state with the caller's `value`, which the caller could
+    // otherwise mutate or destroy after construction.
+    final byte[] valueBytes = value.toByteArray();
+    try {
+      // A secp256k1 private key is a scalar that must be in the range [1, N-1], so reject anything else here instead of
+      // deferring to whichever signing or key-derivation implementation eventually consumes this key. No equivalent
+      // check exists for ed25519 because every 32-byte value is a valid ed25519 private key.
+      if (keyType == KeyType.SECP256K1 && !isValidSecp256k1Scalar(valueBytes)) {
+        throw new IllegalArgumentException(
+          "secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve."
+        );
+      }
 
-    // Note: `UnsignedByteArray#toByteArray` will perform a copy, which is what we want in order to enforce
-    // immutability of this PrivateKey (because Java 8 doesn't support immutable byte arrays).
-    this.value = UnsignedByteArray.of(value.toByteArray()); // <- Always copy to ensure immutability
+      this.value = UnsignedByteArray.of(valueBytes); // <- Copies the bytes into its own backing list.
+    } finally {
+      // `valueBytes` is only a working copy, so zero it whether the key was accepted or rejected.
+      Arrays.fill(valueBytes, (byte) 0);
+    }
+  }
+
+  /**
+   * Determines if the supplied bytes, interpreted as an unsigned big-endian integer, are in the range [1, N-1], where N
+   * is the order of the secp256k1 curve. The comparison is done on the bytes directly, against a local copy of N, so
+   * that this class does not depend on BouncyCastle or on the signing packages for its curve parameters.
+   *
+   * @param scalarBytes A byte array of length {@link #LENGTH}.
+   *
+   * @return {@code true} if the bytes are a valid secp256k1 private key; {@code false} otherwise.
+   */
+  private static boolean isValidSecp256k1Scalar(final byte[] scalarBytes) {
+    boolean nonZero = false;
+    int comparedToN = 0; // <- Negative if scalar < N; zero if equal (so far); positive if scalar > N.
+    for (int i = 0; i < LENGTH; i++) {
+      final int scalarByte = scalarBytes[i] & 0xFF;
+      nonZero |= scalarByte != 0;
+      if (comparedToN == 0) {
+        comparedToN = scalarByte - (SECP256K1_N[i] & 0xFF);
+      }
+    }
+    return nonZero && comparedToN < 0;
   }
 
   /**
@@ -207,19 +260,29 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
     if (value.length() == 0) {
       return UnsignedByteArray.empty();
     } else {
+      final UnsignedByte prefix;
       switch (keyType) {
         case ED25519: {
-          return UnsignedByteArray.of(ED2559_PREFIX)
-            .append(this.naturalBytes()); // <-- Forward to this function to guarantee copied bytes
+          prefix = ED2559_PREFIX;
+          break;
         }
         case SECP256K1: {
-          return UnsignedByteArray.of(SECP256K1_PREFIX)
-            .append(this.naturalBytes()); // <-- Forward to this function to guarantee copied bytes
+          prefix = SECP256K1_PREFIX;
+          break;
         }
         default: {
           // This should never happen; if it does, there's a bug in this implementation
           throw new IllegalStateException(String.format("Invalid keyType=%s", keyType));
         }
+      }
+
+      // `append` copies the bytes it is given, so the copy returned by `naturalBytes()` is only an intermediate.
+      // Nothing else can reach it, so zero it once the result has been built.
+      final UnsignedByteArray naturalBytes = this.naturalBytes();
+      try {
+        return UnsignedByteArray.of(prefix).append(naturalBytes);
+      } finally {
+        naturalBytes.destroy();
       }
     }
   }

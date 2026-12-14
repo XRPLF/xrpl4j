@@ -41,6 +41,7 @@ import org.xrpl.xrpl4j.model.client.ledger.LedgerEntryResult;
 import org.xrpl.xrpl4j.model.client.ledger.LedgerRequestParams;
 import org.xrpl.xrpl4j.model.client.ledger.LedgerResult;
 import org.xrpl.xrpl4j.model.client.transactions.SubmitResult;
+import org.xrpl.xrpl4j.model.client.transactions.TransactionResult;
 import org.xrpl.xrpl4j.model.ledger.CredentialObject;
 import org.xrpl.xrpl4j.model.ledger.LedgerObject;
 import org.xrpl.xrpl4j.model.transactions.Address;
@@ -254,7 +255,18 @@ public class CredentialIT extends AbstractIT {
 
     SubmitResult<CredentialAccept> acceptTxIntermediateResult = xrplClient.submit(signedAcceptTx);
 
-    assertThat(acceptTxIntermediateResult.engineResult()).isIn("tecEXPIRED", "tecNO_ENTRY");
+    // Do not assert on the preliminary `engine_result`: it is computed against the open ledger of whichever xrpld
+    // node handled the submission. If that node trails the validated ledger observed by `waitForCredentialToExpire`,
+    // the credential has not yet expired from its point of view and it tentatively reports `tesSUCCESS`. The final
+    // result is deterministic, because the transaction can only be included in a ledger whose parent closed after
+    // the expiration.
+    logger.info("Preliminary CredentialAccept result: {}", acceptTxIntermediateResult.engineResult());
+
+    TransactionResult<CredentialAccept> validatedAcceptTx = this.scanForResult(
+      () -> this.getValidatedTransaction(signedAcceptTx.hash(), CredentialAccept.class)
+    );
+    assertThat(validatedAcceptTx.metadata()).isNotEmpty();
+    assertThat(validatedAcceptTx.metadata().get().transactionResult()).isIn("tecEXPIRED", "tecNO_ENTRY");
 
     // Wait for the subject's sequence to advance, confirming the expired CredentialAccept tx was applied on this
     // Clio node. tec-class results still consume the sequence number and are applied to the validated ledger.

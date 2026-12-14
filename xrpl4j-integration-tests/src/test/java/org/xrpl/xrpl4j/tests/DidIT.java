@@ -90,34 +90,39 @@ public class DidIT extends AbstractIT {
     assertThat(finalFields.account()).isNotEmpty().get().isEqualTo(sourceAccountInfo.accountData().account());
     assertThat(finalFields.flags()).isEqualTo(Flags.UNSET);
 
-    List<DidObject> accountObjects = this.scanForResult(
-      () -> this.getValidatedAccountObjects(
-        did.ownerKeyPair().publicKey().deriveAddress(),
-        DidObject.class
-      ),
-      objects -> objects.size() == 1
+    // Wait for the updated object, not merely for one DID object: the pre-update object also satisfies a size check,
+    // so a server that has not yet ingested the update's ledger would otherwise hand back stale data.
+    AccountObjectsResult accountObjectsResult = this.scanForResult(
+      () -> this.getValidatedAccountObjects(did.ownerKeyPair().publicKey().deriveAddress()),
+      result -> {
+        List<DidObject> objects = didObjects(result);
+        return objects.size() == 1 && objects.get(0).uri().equals(updateDid.uri());
+      }
     );
-    DidObject didFromAccountObjects = accountObjects.get(0);
+    DidObject didFromAccountObjects = didObjects(accountObjectsResult).get(0);
+    // Pin the follow-up reads to the validated ledger that `account_objects` was served from, so that a lagging
+    // node cannot answer `validated` with the pre-update object.
+    final LedgerSpecifier ledgerSpecifier = LedgerSpecifier.of(accountObjectsResult.ledgerIndexSafe());
     assertThat(didFromAccountObjects.account()).isEqualTo(sourceAccountInfo.accountData().account());
     assertThat(didFromAccountObjects.didDocument()).isEmpty();
     assertThat(didFromAccountObjects.uri()).isNotEmpty().isEqualTo(updateDid.uri());
     assertThat(didFromAccountObjects.data()).isNotEmpty().isEqualTo(did.object().data());
     assertThat(didFromAccountObjects.flags()).isEqualTo(did.object().flags());
 
-    LedgerEntryResult<DidObject> didFromLedgerEntryIndex = xrplClient.ledgerEntry(
+    LedgerEntryResult<DidObject> didFromLedgerEntryIndex = this.scanForLedgerEntry(
       LedgerEntryRequestParams.index(
         modifiedNode.ledgerIndex(),
         DidObject.class,
-        LedgerSpecifier.VALIDATED
+        ledgerSpecifier
       )
     );
 
     assertThat(didFromLedgerEntryIndex.node()).isEqualTo(didFromAccountObjects);
 
-    LedgerEntryResult<DidObject> didFromLedgerEntry = xrplClient.ledgerEntry(
+    LedgerEntryResult<DidObject> didFromLedgerEntry = this.scanForLedgerEntry(
       LedgerEntryRequestParams.did(
         did.ownerKeyPair().publicKey().deriveAddress(),
-        LedgerSpecifier.VALIDATED
+        ledgerSpecifier
       )
     );
 
@@ -207,34 +212,34 @@ public class DidIT extends AbstractIT {
     assertThat(createdDid.account()).isNotEmpty().get().isEqualTo(sourceAccountInfo.accountData().account());
     assertThat(createdDid.flags()).isEqualTo(Flags.UNSET);
 
-    List<DidObject> accountObjects = this.scanForResult(
-      () -> this.getValidatedAccountObjects(
-        sourceKeyPair.publicKey().deriveAddress(),
-        DidObject.class
-      ),
-      objects -> objects.size() == 1
+    AccountObjectsResult accountObjectsResult = this.scanForResult(
+      () -> this.getValidatedAccountObjects(sourceKeyPair.publicKey().deriveAddress()),
+      result -> didObjects(result).size() == 1
     );
-    DidObject didFromAccountObjects = accountObjects.get(0);
+    DidObject didFromAccountObjects = didObjects(accountObjectsResult).get(0);
+    // Pin the follow-up reads to the validated ledger that `account_objects` was served from, so that a lagging
+    // node cannot answer `validated` from a ledger that precedes the DID's creation.
+    final LedgerSpecifier ledgerSpecifier = LedgerSpecifier.of(accountObjectsResult.ledgerIndexSafe());
     assertThat(didFromAccountObjects.account()).isEqualTo(sourceAccountInfo.accountData().account());
     assertThat(didFromAccountObjects.didDocument()).isNotEmpty().isEqualTo(createdDid.didDocument());
     assertThat(didFromAccountObjects.uri()).isNotEmpty().isEqualTo(createdDid.uri());
     assertThat(didFromAccountObjects.data()).isNotEmpty().isEqualTo(createdDid.data());
     assertThat(didFromAccountObjects.flags()).isEqualTo(createdDid.flags());
 
-    LedgerEntryResult<DidObject> didFromLedgerEntryIndex = xrplClient.ledgerEntry(
+    LedgerEntryResult<DidObject> didFromLedgerEntryIndex = this.scanForLedgerEntry(
       LedgerEntryRequestParams.index(
         createdNode.ledgerIndex(),
         DidObject.class,
-        LedgerSpecifier.VALIDATED
+        ledgerSpecifier
       )
     );
 
     assertThat(didFromLedgerEntryIndex.node()).isEqualTo(didFromAccountObjects);
 
-    LedgerEntryResult<DidObject> didFromLedgerEntry = xrplClient.ledgerEntry(
+    LedgerEntryResult<DidObject> didFromLedgerEntry = this.scanForLedgerEntry(
       LedgerEntryRequestParams.did(
         sourceKeyPair.publicKey().deriveAddress(),
-        LedgerSpecifier.VALIDATED
+        ledgerSpecifier
       )
     );
 
@@ -244,6 +249,13 @@ public class DidIT extends AbstractIT {
       .object(didFromLedgerEntry.node())
       .ownerKeyPair(sourceKeyPair)
       .build();
+  }
+
+  private List<DidObject> didObjects(AccountObjectsResult accountObjectsResult) {
+    return accountObjectsResult.accountObjects().stream()
+      .filter(object -> DidObject.class.isAssignableFrom(object.getClass()))
+      .map(object -> (DidObject) object)
+      .collect(Collectors.toList());
   }
 
   @Immutable

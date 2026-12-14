@@ -14,10 +14,48 @@ Version 7.0.0 introduces several breaking changes:
    `SignatureUtils.addMultiSignaturesToTransaction()` have been removed. Transaction signing now uses Immutables-generated
    `withTransactionSignature()` and `withSigners()` methods on `Transaction`, and validation has moved to `@Check`
    methods on `SingleSignedTransaction` and `MultiSignedTransaction`.
-3. **`MetaMpTokenIssuanceObject.mpTokenMetadata()` type change** — now returns `Optional<MpTokenMetadata>` instead of
+3. **Transaction Fee Model Refactor** — `Transaction.fee()` is no longer a required field; it now defaults to zero
+   drops. A new fee-computation API (`FeeParams`, `FeeTerm`, `FeeBreakdown`, and an expanded `FeeUtils`) replaces the
+   old per-transaction-type `computeFee()` helpers for computing an accurate fee. To guard against the new default, all
+   `TransactionSigner` methods that sign an outer transaction (`sign()`, `multiSign()`, `sponsorSign()`,
+   `counterpartySign()`) now reject a transaction whose `fee()` is still zero.
+4. **`MetaMpTokenIssuanceObject.mpTokenMetadata()` type change** — now returns `Optional<MpTokenMetadata>` instead of
    `Optional<String>`.
-4. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
+5. **`ValidatedLedger.age()` type change** — now returns `Optional<UnsignedInteger>` instead of `UnsignedInteger`,
    since rippled omits this field when it cannot compute a valid age.
+6. **`ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally** — the xrpld-specific `ZonedDateTime`
+   handling is now bound only to the xrpld date fields that need it.
+7. **`Batch.batchSigners()` validation now matches XLS-56 exactly.**
+8. **`NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed.**
+9. **`ObjectMapperFactory` no longer configures mapper-wide features** — behaviors now live on `Xrpl4jModule` and
+   on the xrpl4j types themselves.
+10. **`BinaryParser` and `BinarySerializer` throw `IllegalArgumentException`** instead of `Error` on a reserved VL first
+    byte and on encode overflow.
+11. **`BinaryParser` variable-length constants renamed.**
+12. **`BinaryParser` rejects VL lengths above 918,744.**
+13. **XRP drops amounts now reject non-standard formats** — strings such as `"1e6"`, `"1.0"`, and `"0001000000"` throw
+    `MismatchedInputException` instead of being coerced.
+14. **`BinaryParser.read()` throws `IllegalArgumentException` on truncated input** instead of
+    `IndexOutOfBoundsException` or `StringIndexOutOfBoundsException`.
+15. **`Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler** — two-argument calls no
+    longer compile.
+16. **`BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer** and throw
+    `IllegalArgumentException` instead of failing with `StringIndexOutOfBoundsException` or moving the cursor out of
+    range.
+17. **`PrivateKey` rejects out-of-range secp256k1 keys** — constructing a secp256k1 `PrivateKey` from zero or from a
+    value at or above the curve order throws `IllegalArgumentException`.
+18. **secp256k1 signature verification returns `false` for malformed or non-canonical signatures** instead of
+    throwing, and accepts only the canonical DER encoding of a signature.
+19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
+    whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+20. **XChainBridge support removed** — the XChain transactions, ledger objects, flags, wrappers and attestation
+    signing methods are gone, because xrpld removed the `XChainBridge` amendment.
+21. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
+    copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
+    `getUnsignedBytes()` returns a read-only view.
+22. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
+    `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
+    `A-F`.
 
 ## Breaking Changes
 
@@ -182,7 +220,83 @@ for every transaction subclass:
 - `Transaction withSigners(Iterable<? extends SignerWrapper> signers)` — returns a copy of the transaction with the
   specified signers applied.
 
-### 3. `MetaMpTokenIssuanceObject.mpTokenMetadata()` type change
+### 3. Transaction Fee Model
+
+`Transaction.fee()` and the fee-computation helpers have been reworked to support the new fee rules introduced by
+Batch, LoanSet/LoanPay, sponsored transactions, and confidential MPT transactions, none of which the old
+per-transaction-type `computeFee()` methods could price correctly.
+
+#### `Transaction.fee()` is no longer a required field
+
+Previously, building any `Transaction` without calling `.fee(...)` threw an `IllegalStateException` at `build()` time.
+`fee()` is now annotated `@Value.Default` and defaults to `XrpCurrencyAmount.ofDrops(0)`, consistent with how
+`sequence()` already defaulted to zero. This lets you build a transaction first and compute its fee afterward with the
+new `FeeUtils` API, but it also means a transaction that never had its fee set will silently build with `Fee: 0`
+instead of failing fast.
+
+**Migration:**
+
+If you had code relying on the old fail-fast behavior (for example, a test asserting that a missing `fee()` throws),
+switch it to assert on a field that is still required, or explicitly assert `transaction.fee()` equals zero:
+
+```java
+// Before (v6.x.x): omitting fee() threw IllegalStateException
+assertThrows(IllegalStateException.class, () -> Payment.builder()
+    .account(account)
+    .destination(destination)
+    .amount(amount)
+    .build());
+
+// After (v7.0.0): omitting fee() no longer throws; it defaults instead
+Payment payment = Payment.builder()
+    .account(account)
+    .destination(destination)
+    .amount(amount)
+    .build();
+assertThat(payment.fee()).isEqualTo(XrpCurrencyAmount.ofDrops(0));
+```
+
+As a safety net for this relaxed validation, every `TransactionSigner` method that signs an outer transaction (e.g., on
+`BcSignatureService`) now throws `IllegalArgumentException` if `transaction.fee()` is still zero when signing. This
+covers `sign()`, `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and
+`counterpartyMultiSign()`. Compute a real fee (see below) before signing. Only `signInner()` and
+`multiSignInner()` are exempt, because a Batch inner transaction is required to carry a `Fee` of exactly zero.
+
+#### New fee-computation API: `FeeParams`, `FeeTerm`, `FeeBreakdown`
+
+`FeeUtils` gains `computeFee(FeeParams)`, which takes the transaction itself (via `FeeParams`) and prices it exactly,
+including Batch (per-inner and per-signer costs), LoanSet/LoanPay, sponsored transactions, and confidential MPT
+transactions. `computeNetworkFees(FeeResult)` and `computeMultisigNetworkFees(FeeResult, SignerListObject)` are now
+`@Deprecated` in favor of it: they return only a flat, per-base-fee estimate, so they silently under-charge any
+transaction that costs more than one base fee. A few transaction types also had their own narrow `computeFee()` static
+method (e.g. `EscrowFinish.computeFee(XrpCurrencyAmount, Fulfillment)`); those are now deprecated in favor of
+`FeeUtils.computeFee(FeeParams)` as well.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): a flat, per-base-fee estimate that ignores the transaction; multi-signing required a separate
+// call plus a SignerListObject fetched from the ledger just to get a signer count
+ComputedNetworkFees fees = signerList.isPresent()
+    ? FeeUtils.computeMultisigNetworkFees(feeResult, signerList.get())
+    : FeeUtils.computeNetworkFees(feeResult);
+XrpCurrencyAmount fee = fees.feeLow();
+
+// After (v7.0.0): one call, accurate for this specific transaction; pass signersCount directly instead of
+// fetching a SignerListObject
+FeeParams feeParams = FeeParams.of(feeResult, payment)
+    .signersCount(UnsignedInteger.valueOf(2)) // omit for a single-signed transaction
+    .build();
+ComputedNetworkFees fees = FeeUtils.computeFee(feeParams);
+XrpCurrencyAmount fee = fees.feeLow();
+```
+
+`ComputedNetworkFees` also gains an auxiliary `feeBreakdown()` field: an optionally-present `FeeBreakdown` populated by
+`computeFee(FeeParams)` (empty when the fees came from the per-base-fee `computeNetworkFees(FeeResult)` instead).
+Inspect `feeBreakdown().get().summary()` while developing to see which parts of a computed fee were assumed defaults
+versus derived facts.
+
+### 4. `MetaMpTokenIssuanceObject.mpTokenMetadata()` type change
 
 The return type of `MetaMpTokenIssuanceObject.mpTokenMetadata()` changed from `Optional<String>` to
 `Optional<MpTokenMetadata>`. This aligns the meta object with `MpTokenIssuanceObject`.
@@ -199,7 +313,7 @@ Optional<MpTokenMetadata> metadata = metaMpTokenIssuanceObject.mpTokenMetadata()
 Optional<String> hexString = metadata.map(MpTokenMetadata::value);
 ```
 
-### 4. `ValidatedLedger.age()` type change
+### 5. `ValidatedLedger.age()` type change
 
 The return type of `ServerInfo.ValidatedLedger#age()` changed from `UnsignedInteger` to `Optional<UnsignedInteger>`.
 rippled omits the `age` field from `closed_ledger` and `validated_ledger` in `server_info` responses when it cannot
@@ -232,13 +346,640 @@ validatedLedger.age().ifPresent(ageValue -> {
 UnsignedInteger ageValue = validatedLedger.age().orElse(UnsignedInteger.ZERO);
 ```
 
+### 6. `ObjectMapperFactory` no longer overrides `ZonedDateTime` handling globally
+
+Through `6.1.0-rc.x` and `7.0.0-rc.x`, the mapper returned by `ObjectMapperFactory.create()` registered an
+xrpld-specific `ZonedDateTime` serializer and deserializer for the whole mapper, and it has always disabled
+`SerializationFeature.WRITE_DATES_AS_TIMESTAMPS`. Both settings applied to every `ZonedDateTime` the mapper touched,
+including types you own that share an object graph with xrpl4j types (for example, a DTO holding a
+`TransactionResult`).
+
+In v7.0.0 the xrpld-specific serializer and deserializer are bound only to the xrpld date fields that need them
+(`LedgerHeader.closeTimeHuman()`, `ServerInfo.time()`, and `AmmInfoAuctionSlot.expiration()`), and
+`WRITE_DATES_AS_TIMESTAMPS` is left at Jackson's default. xrpl4j's own JSON output is unchanged. For your own
+`java.time` fields handled by the factory mapper:
+
+- Serialization now follows Jackson's default, which writes `ZonedDateTime` and `Instant` as numeric timestamps
+  (e.g., `1704164645.000000000`) rather than ISO-8601 strings.
+- Deserialization of ISO-8601 strings (e.g., `"2024-01-02T03:04:05Z"`) works again; the xrpld format
+  (`"2024-Jan-02 03:04:05.000000000 UTC"`) is no longer accepted for unannotated fields.
+
+**Migration:**
+
+If you relied on ISO-8601 output for your own types, use a separate mapper for them, or annotate the field:
+
+```java
+@JsonFormat(shape = JsonFormat.Shape.STRING)
+ZonedDateTime createdAt();
+```
+
+If you need xrpld's human-readable format on a field you own, bind the xrpl4j serializers explicitly, exactly as the
+xrpl4j model does:
+
+```java
+@JsonFormat(pattern = "yyyy-MMM-dd HH:mm:ss.SSSSSSSSS z", locale = "en_US")
+@JsonSerialize(using = ZonedDateTimeSerializer.class)
+@JsonDeserialize(using = ZonedDateTimeDeserializer.class)
+ZonedDateTime closeTime();
+```
+
+### 7. `Batch.batchSigners()` validation now matches XLS-56 exactly
+
+Two construction-time rules in `Batch` changed to match XLS-56 §2.3 and xrpld:
+
+- **Extra BatchSigners are now rejected.** When `BatchSigners` is non-empty it must contain exactly the accounts in
+  `Batch.requiredSigners()`: each inner transaction's `Account` (or its `Delegate`), a `Sponsor` that carries a
+  `SponsorSignature`, and a `LoanSet` `Counterparty`, excluding the outer account. Previously an entry for any other
+  account was accepted at construction time and rejected by xrpld with `temBAD_SIGNER` at submission.
+- **The outer account may now appear as a nested multi-signer.** Previously `Batch` rejected any BatchSigner whose
+  nested `Signers` array contained the outer account. xrpld only forbids the outer account from being a BatchSigner
+  `Account`; a nested signer is simply a member of that account's SignerList. Validated ledger Batches with this shape
+  could not be deserialized before this change.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): a co-signer added as its own BatchSigner entry — now throws IllegalArgumentException.
+Batch.builder()
+  .batchSigners(
+    BatchSignerWrapper.of(BatchSigner.builder().account(innerAccount).signers(innerSigners).build()),
+    BatchSignerWrapper.of(BatchSigner.builder().account(coSigner).signingPublicKey(k).transactionSignature(s).build())
+  )
+  ...
+
+// After (v7.0.0): a co-signer belongs inside the nested Signers of the account it signs for.
+Batch.builder()
+  .batchSigners(
+    BatchSignerWrapper.of(BatchSigner.builder()
+      .account(innerAccount)
+      .signers(SignerWrapper.of(coSignerSigner), SignerWrapper.of(otherSigner))
+      .build())
+  )
+  ...
+```
+
+### 8. `NfTokenOfferFlags`: `BUY_TOKEN`/`lsfBuyToken()` and `AUTHORIZED`/`lsfAuthorized()` removed
+
+`NfTokenOfferFlags.BUY_TOKEN` and `lsfBuyToken()` have been removed, with no aliases left in their place. Bit
+`0x00000001` (`lsfSellNFToken` on the ledger) was previously — incorrectly — modeled as "buy"; it is now modeled
+correctly as `SELL_NFTOKEN` / `lsfSellNfToken()`, matching the actual ledger semantics (the bit means the offer is a
+**sell** offer, not a buy offer).
+
+**Migration:**
+
+```java
+// Before (v6.x.x): checked whether an offer was a buy offer
+boolean isBuyOffer = offer.flags().lsfBuyToken();
+
+// After (v7.0.0): the bit means "sell", so a buy-offer check is now the negation
+boolean isBuyOffer = !offer.flags().lsfSellNfToken();
+```
+
+`NfTokenOfferFlags.AUTHORIZED` (`0x00000002`) and `lsfAuthorized()` have also been removed. `rippled` defines exactly
+one flag on the `NFTokenOffer` ledger entry — `lsfSellNFToken` — in
+[`include/xrpl/protocol/LedgerFormats.h`](https://github.com/XRPLF/rippled/blob/2039a45119eb0a31e4f14380a4d2886b74da4650/include/xrpl/protocol/LedgerFormats.h#L206-L207).
+There is no `lsfAuthorized` flag on that object, so `lsfAuthorized()` returned `false` for every offer the ledger
+actually produces.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): always false for real ledger data
+boolean approvedByIssuer = offer.flags().lsfAuthorized();
+
+// After (v7.0.0): no equivalent — the NFTokenOffer ledger entry carries no such flag.
+```
+
+### 9. `ObjectMapperFactory` no longer configures mapper-wide features
+
+Previously, the mapper returned by `ObjectMapperFactory.create()` set several features for every type it handled:
+
+| Setting | Previous value | Jackson default |
+|---|---|---|
+| `serializationInclusion` | `NON_EMPTY` | `ALWAYS` |
+| `DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES` | `false` | `true` |
+| `MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES` | enabled | disabled |
+| `JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN` | `true` | `false` |
+| `SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS` | `false` | `true` |
+
+In v7.0.0 the factory configures none of these. The behaviors xrpl4j's own types rely on are instead supplied by
+`Xrpl4jModule` through a package-scoped `AnnotationIntrospector` that applies only to classes under
+`org.xrpl.xrpl4j`: `NON_EMPTY` inclusion, ignoring unknown properties, case-insensitive property matching, and
+plain-notation rendering of `BigDecimal` values. xrpl4j's JSON output and parsing are therefore unchanged in both
+directions. (`WRITE_DURATIONS_AS_TIMESTAMPS` is dropped outright; xrpl4j has no `Duration` fields.)
+
+For your own types handled by the factory mapper, Jackson's defaults now apply:
+
+- `null` and empty properties are written rather than omitted.
+- Unknown properties in input cause an `UnrecognizedPropertyException` rather than being ignored.
+- Property names are matched case-sensitively.
+- `BigDecimal` may be written in exponent notation, and `Duration` is written as a numeric timestamp.
+
+**Migration:**
+
+If your own types relied on the previous behavior, either handle them with a separate mapper, or annotate them:
+
+```java
+@JsonInclude(JsonInclude.Include.NON_EMPTY)
+@JsonIgnoreProperties(ignoreUnknown = true)
+@JsonFormat(with = JsonFormat.Feature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)
+public class MyDto { ... }
+```
+
+If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries all of the above
+behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
+`CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
+
+### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
+
+`BinaryParser.readVariableLengthLength` previously threw `new Error("Invalid variable length indicator")` for a
+reserved first byte (`0xFF`). Because it was an `Error` rather than an exception, it escaped the `catch (Exception e)`
+blocks in `BinaryParser.readFieldValue` and `readType`, propagated uncaught through `XrplBinaryCodec.decode`, and
+callers that catch `RuntimeException` never saw it. `BinarySerializer.encodeVariableLength` had the same pattern
+(`new Error("Overflow error")`) for payloads longer than 918,744 bytes. Both sites now throw
+`IllegalArgumentException` with the same messages.
+
+A direct caller of either method sees the `IllegalArgumentException` on the stack. Through `XrplBinaryCodec.decode`,
+each enclosing `readFieldValue` and `readType` call on the field's path wraps the `IllegalArgumentException` in a
+`RuntimeException` carrying the field or serialized-type name, so the cause chain carries one or more such wraps. Follow
+`getCause()` until the `IllegalArgumentException` to inspect it. On the encode path, `XrplBinaryCodec.encode`
+surfaces the overflow `IllegalArgumentException` directly.
+
+**Migration (direct caller):**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.readVariableLengthLength();
+} catch (Error e) {
+  // handle reserved VL first byte
+}
+
+// After (v7.0.0):
+try {
+  parser.readVariableLengthLength();
+} catch (IllegalArgumentException e) {
+  // handle reserved VL first byte
+}
+```
+
+### 11. `BinaryParser` variable-length constants renamed
+
+`BinaryParser` declared three public constants for the variable-length (VL) prefix boundaries, and two of their names
+did not match their values. They have been removed. `BinaryParser`, `BinarySerializer` and the tests now share one set
+of accurately named constants.
+
+| Removed                  | Value | Use instead               |
+|--------------------------|-------|---------------------------|
+| `MAX_SINGLE_BYTE_LENGTH` | 192   | `MAX_ONE_BYTE_LENGTH`     |
+| `MAX_DOUBLE_BYTE_LENGTH` | 12481 | `MIN_THREE_BYTE_LENGTH`   |
+| `MAX_SECOND_BYTE_VALUE`  | 240   | `MAX_TWO_BYTE_FIRST_BYTE` |
+
+Despite its name, `MAX_DOUBLE_BYTE_LENGTH` was the smallest length that needs a 3-byte prefix. The largest length that
+fits in a 2-byte prefix is the new `MAX_TWO_BYTE_LENGTH` (12480).
+
+`MIN_TWO_BYTE_LENGTH` (193) and `MAX_THREE_BYTE_LENGTH` (918744) are also new.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+int threshold = BinaryParser.MAX_DOUBLE_BYTE_LENGTH;
+
+// After (v7.0.0): same value, accurate name
+int threshold = BinaryParser.MIN_THREE_BYTE_LENGTH;
+```
+
+### 12. `BinaryParser` rejects VL lengths above 918,744
+
+A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format caps VL fields at 918,744, and
+`BinarySerializer` already refused to encode anything longer. `BinaryParser.readVariableLengthLength()` now throws
+`IllegalArgumentException` for a 3-byte prefix above 918,744 instead of returning the length, so decoding a blob that
+contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
+
+A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
+more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
+these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
+
+### 13. XRP drops amounts now reject non-standard formats
+
+Deserializers for drops-denominated fields (`XrpCurrencyAmount`, scalar `CurrencyAmount` fields such as
+`Payment.amount()`/`sendMax()`, and `SetFee.baseFeeDrops()`) previously relied on Jackson's lenient
+numeric coercion (`getValueAsLong()`, `TextNode.asLong()`), which silently accepted non-standard strings and
+coerced them into a drops value that may not match what a caller had already validated against the raw input.
+Strings such as `"1e6"`, `"1.0"`, `"+5"`, and `"0001000000"`, and float JSON tokens such as `1000000.0`, now throw
+`MismatchedInputException` instead of being parsed. This includes strings that were previously read as zero drops,
+such as `"abc"` and `""`. Boolean tokens on scalar `CurrencyAmount` fields (e.g. `"Amount": true`) are rejected too.
+Bare JSON integers (e.g. `"Amount": 10`) are still accepted and read the same as the equivalent string.
+
+The legacy pre-XRPFees `SetFee.BaseFee` field is a hex string. It now must be a string token of 1-16 ASCII hex digits
+whose value does not exceed the maximum number of drops; anything else (non-string tokens, non-ASCII digits,
+over-long or over-max values) throws `MismatchedInputException`.
+
+The `"unavailable"` literal is now accepted only for `delivered_amount`; on any other drops field it throws.
+
+This also changes `TransactionMetadata.deliveredAmount()` for the `"unavailable"` sentinel that xrpld reports for
+pre-2014 payments whose delivered amount cannot be determined: it now deserializes to `Optional.empty()` instead
+of `Optional.of(XrpCurrencyAmount.ofDrops(0))`. Because of this, an empty `deliveredAmount()` no longer implies that
+the transaction is not a payment: it can also mean the amount is unavailable.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-standard strings were silently coerced
+Payment payment = objectMapper.readValue(json, Payment.class); // "Amount": "1e6" -> 1,000,000 drops
+
+// After (v7.0.0): non-standard strings are rejected
+assertThatThrownBy(() -> objectMapper.readValue(json, Payment.class))
+  .isInstanceOf(MismatchedInputException.class);
+
+// Before (v6.x.x): "unavailable" delivered_amount read as zero drops
+CurrencyAmount delivered = metadata.deliveredAmount().get(); // XrpCurrencyAmount.ofDrops(0)
+
+// After (v7.0.0): "unavailable" delivered_amount is empty
+assertThat(metadata.deliveredAmount()).isEmpty();
+```
+
+### 14. `BinaryParser.read()` throws `IllegalArgumentException` on truncated input
+
+`BinaryParser.read(int bytesToRead)` previously threw `IndexOutOfBoundsException` from
+`cursor >= hex.length()` when the cursor had already run past the end of the buffer, and otherwise fell through
+into `peek()` and surfaced a `StringIndexOutOfBoundsException` from `String.substring()` when the requested
+length overran the remaining input. Both paths are now a single up-front check that throws
+`IllegalArgumentException` and names the shortfall:
+
+```
+tried to read <bytesToRead> byte(s) but only <remainingBytes> remain
+```
+
+This is the same exception type that `BinaryParser` throws for the malformed VL prefixes in sections 10 and 12.
+
+A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
+buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
+
+`read()` with a negative `bytesToRead` used to return an empty `UnsignedByteArray` without moving the cursor. It now
+throws `IllegalArgumentException`, as `skip()` does for a negative argument (see section 16).
+
+A read that fails the check also leaves the cursor where it was. Previously, a read that overran the
+remaining input moved the cursor past every byte that was left before it threw, so after
+`new BinaryParser("00").read(2)` throws, `hasMore()` now returns `true` where it used to return `false`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.read(n);
+} catch (IndexOutOfBoundsException e) {
+  // handle truncated input
+}
+
+// After (v7.0.0):
+try {
+  parser.read(n);
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
+```
+
+Callers that caught the previously surfaced `StringIndexOutOfBoundsException` from mid-buffer truncation
+should also switch to `IllegalArgumentException`.
+
+### 15. `Permission.handle()` and `Permission.map()` take an `UnknownPermission` handler
+
+`Permission` (introduced in `6.1.0-rc.2`, `@Beta`) gains a third concrete subtype, `UnknownPermission`, which holds a
+`PermissionValue` string that xrpl4j does not recognize as either a `TransactionType` or a `GranularPermission`.
+`PermissionDeserializer` now falls back to `UnknownPermission` instead of throwing an `IllegalArgumentException`, so a
+`DelegateSet` transaction or `Delegate` ledger object that references a transaction type newer than the xrpl4j model
+no longer makes the enclosing transaction or metadata unparseable. `PermissionSerializer` writes the raw value back
+unchanged.
+
+To make that third case exhaustive, `Permission.handle()` and `Permission.map()` now require a third `Consumer` or
+`Function` for `UnknownPermission`. Two-argument calls no longer compile.
+
+**Migration:**
+
+```java
+// Before (v6.1.0-rc.2)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value()
+);
+
+// After (v7.0.0)
+permission.handle(
+  transactionTypePermission -> { /* ... */ },
+  granularPermissionValue -> { /* ... */ },
+  unknownPermission -> { /* ... */ }
+);
+
+String value = permission.map(
+  transactionTypePermission -> transactionTypePermission.value(),
+  granularPermissionValue -> granularPermissionValue.value(),
+  unknownPermission -> unknownPermission.value()
+);
+```
+
+If you previously caught the deserialization exception to detect an unrecognized permission, dispatch on
+`UnknownPermission` instead. Note that `DelegateSet` still rejects an `UnknownPermission` whose value parses as an
+integer, so an unknown permission cannot be used to encode a numeric permission code that bypasses the name-based
+validation.
+
+### 16. `BinaryParser.peek()` and `BinaryParser.skip()` validate against the end of the buffer
+
+`BinaryParser.peek()` previously had no bounds check. With the cursor at the end of the buffer it threw a
+`StringIndexOutOfBoundsException` from `String.substring()`. It now throws `IllegalArgumentException`:
+
+```
+tried to peek 1 byte(s) but only 0 remain
+```
+
+Two types peek while decoding, so this is the exception that truncated input now produces at those points:
+
+- `AmountType.fromParser` peeks the first byte of an amount. An `Amount`-typed field header with no value after it
+  ends up here.
+- `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
+
+Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
+described in section 10; follow `getCause()` to reach it.
+
+`BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
+past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
+cases and leaves the cursor where it was:
+
+```
+tried to skip <bytesToSkip> byte(s) but only <remainingBytes> remain
+bytesToSkip must not be negative, but was <bytesToSkip>
+```
+
+Skipping exactly to the end of the buffer is still allowed, and so is `skip(0)`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  parser.peek();
+} catch (StringIndexOutOfBoundsException e) {
+  // handle truncated input
+}
+
+// After (v7.0.0):
+try {
+  parser.peek();
+} catch (IllegalArgumentException e) {
+  // handle truncated input
+}
+```
+
+Code that used `skip` with a negative argument to rewind the parser has no replacement; build a new `BinaryParser`
+over the same hex instead. Code that skipped past the end and relied on a later `read` to fail should expect the
+`IllegalArgumentException` from `skip` itself.
+
+### 17. `PrivateKey` rejects out-of-range secp256k1 keys
+
+A secp256k1 private key is a scalar in the range `[1, N-1]`, where `N` is the order of the curve
+(`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`). `PrivateKey` previously accepted any 32 bytes
+for a secp256k1 key and left the range check to whichever signing or key-derivation code later consumed the key.
+`PrivateKey.fromNaturalBytes()`, `PrivateKey.fromPrefixedBytes()`, and the deprecated `PrivateKey.of()` now throw
+`IllegalArgumentException` when the key type is secp256k1 and the value is zero or is greater than or equal to `N`:
+
+```
+secp256k1 private keys must be in the range [1, N-1], where N is the order of the secp256k1 curve.
+```
+
+ed25519 keys are unaffected, because every 32-byte value is a valid ed25519 private key. Keys derived from a `Seed`
+are always in range, so this only affects callers that supply raw secp256k1 key bytes.
+
+**Migration:**
+
+No change is needed for valid keys. Code that builds a secp256k1 `PrivateKey` from untrusted or placeholder bytes
+(for example, an all-zero or all-`0xFF` value in a test fixture) must supply an in-range value, or handle the
+exception:
+
+```java
+// Before (v6.x.x): succeeds, and fails later (or not at all) when the key is used.
+PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+
+// After (v7.0.0):
+try {
+  PrivateKey privateKey = PrivateKey.fromNaturalBytes(untrustedBytes, KeyType.SECP256K1);
+} catch (IllegalArgumentException e) {
+  // handle an invalid secp256k1 private key
+}
+```
+
+### 18. secp256k1 signature verification returns `false` for malformed or non-canonical signatures
+
+Verifying a secp256k1 signature through `BcSignatureService` or `BcDerivedKeySignatureService` (`verify()` and
+`verifyMultiSigned()`) previously threw an unchecked exception for most invalid signature encodings. Which
+exception depended on the bytes: `IllegalArgumentException` for a well-formed but non-canonical signature (for
+example a high-S value), and `ClassCastException`, `ArrayIndexOutOfBoundsException`, `NullPointerException`, or a
+`RuntimeException` wrapping an `IOException` for bytes that are not a DER signature at all. All of these now
+return `false`.
+
+For `verifyMultiSigned()`, this means one signer with an unparseable signature no longer makes the whole call
+throw. That signer is counted as invalid, and the result depends on whether the remaining signers meet
+`minSigners`.
+
+Verification is also stricter about the encoding. A signature is accepted only if its bytes are the single
+canonical DER encoding of `r` and `s`, which is the rule xrpld applies. Previously, a valid `r` and `s` wrapped
+in a different encoding verified as `true`: trailing bytes after the SEQUENCE, a long-form length, extra elements
+after `s`, or an `r` or `s` missing its leading `0x00` byte. xrpld rejects all of these, and `verify()` now
+returns `false` for them.
+
+Signing is unchanged, and Ed25519 verification already returned `false` for malformed signatures.
+
+`EcDsaSignature.fromDer(byte[])` follows the same rules. It never returns `null` (it used to for a SEQUENCE
+whose elements were not INTEGERs) and throws `IllegalArgumentException` for every input that is not a canonical
+DER signature, in place of the mix of exception types listed above.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+boolean valid;
+try {
+  valid = signatureService.verify(signer, transaction);
+} catch (IllegalArgumentException e) {
+  valid = false; // non-canonical signature
+}
+
+// After (v7.0.0):
+boolean valid = signatureService.verify(signer, transaction);
+```
+
+Code that relied on the exception to tell a non-canonical signature apart from a signature that does not match
+should call `EcDsaSignature.fromDer()` on the signature bytes first; it throws `IllegalArgumentException` with a
+message naming the rule that failed.
+
+### 19. Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed
+
+The deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` constants have been removed. Use
+`BcKeyUtils.PARAMS` (an `ECDomainParameters`) instead. The rest of the `Secp256k1` interface (`SECP256K1_PREFIX`,
+`toUnsignedByteArray()`, and `withZeroPrefixPadding()`) is unchanged.
+
+**Migration:**
+
+```java
+// Before (v6.x.x)
+ECDomainParameters params = Secp256k1.EC_DOMAIN_PARAMETERS;
+X9ECParameters x9Params = Secp256k1.EC_PARAMETERS;
+
+// After (v7.0.0)
+ECDomainParameters params = BcKeyUtils.PARAMS;
+X9ECParameters x9Params = CustomNamedCurves.getByName("secp256k1"); // only if an X9ECParameters is really needed
+```
+
+The replacement is not the same curve object type. The removed constants were built from BouncyCastle's
+`SECNamedCurves`, whose `getCurve()` returns a generic `ECCurve.Fp` (`BigInteger` field arithmetic).
+`BcKeyUtils.PARAMS` uses BouncyCastle's `SecP256K1Curve` (fixed-limb field arithmetic), which is faster and is the
+curve on which BouncyCastle's constant-time scalar multiplication has value-independent timing. Seed-based secp256k1
+key derivation in `Seed` now runs on this curve too.
+
+The two curves describe the same group, so derived keys, addresses, signatures, and point encodings are identical, and
+`ECCurve.equals()` / `ECPoint.equals()` return `true` across them. Most callers only need the rename. Two patterns need
+more care:
+
+- `SecP256K1Curve` extends `ECCurve.AbstractFp`, not `ECCurve.Fp`, so casting `BcKeyUtils.PARAMS.getCurve()` to
+  `ECCurve.Fp` throws `ClassCastException`.
+- `ECPoint.add()` and `ECPoint.subtract()` throw `ClassCastException` when one point comes from `BcKeyUtils.PARAMS` and
+  the other from a generic curve such as `SECNamedCurves.getByName("secp256k1")`. Import the foreign point first:
+
+```java
+ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
+ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
+```
+
+### 20. XChainBridge support removed
+
+xrpld removed the `XChainBridge` amendment ([XRPLF/rippled#8255](https://github.com/XRPLF/rippled/pull/8255)). It was
+never enabled on Mainnet, Testnet or Devnet. Most XChain types in xrpl4j were marked `@Beta`, but
+`XChainModifyBridgeFlags`, the codec's `XChainBridgeType`, and the `XChainClaimId` and `XChainCount` Jackson serializers
+were not. The following are removed:
+
+- Transactions `XChainAccountCreateCommit`, `XChainAddAccountCreateAttestation`, `XChainAddClaimAttestation`,
+  `XChainClaim`, `XChainCommit`, `XChainCreateBridge`, `XChainCreateClaimId` and `XChainModifyBridge`, their
+  `TransactionType` constants, and `XChainModifyBridgeFlags`.
+- Ledger objects `BridgeObject`, `XChainOwnedClaimIdObject` and `XChainOwnedCreateAccountClaimIdObject`, their
+  `LedgerEntryType` and `MetaLedgerEntryType` constants, and their `Meta*` counterparts.
+- In `model.ledger`: `Attestation`, `AttestationClaim` and `AttestationCreateAccount`; and `XChainClaimAttestation`,
+  `XChainClaimProofSig`, `XChainCreateAccountAttestation` and `XChainCreateAccountProofSig` with their `Meta*`
+  counterparts.
+- `XChainBridge`, `XChainClaimId` and `XChainCount` in `model.transactions`, and the `XChainClaimIdSerializer`,
+  `XChainClaimIdDeserializer`, `XChainCountSerializer` and `XChainCountDeserializer` Jackson modules.
+- The codec's `XChainBridge` JSON type and `XChainBridgeType`.
+- `LedgerEntryRequestParams.bridge(...)`, `bridgeAccount()` and `bridge()`.
+- `TransactionSigner.sign(P, Attestation)` and `SignatureUtils.toSignableBytes(Attestation)`.
+
+Two behaviours change:
+
+- `LedgerEntryType.forValue()` throws `IllegalArgumentException` for `"Bridge"`, `"XChainOwnedClaimID"` and
+  `"XChainOwnedCreateAccountClaimID"`.
+- These ledger entries now deserialize as `UnknownLedgerObject` from `account_objects` and `ledger_entry`.
+
+**Migration:** delete code that uses these types. A custom `TransactionSigner` or `SignatureService` implementation must
+also delete its `sign(P, Attestation)` override, since the interface no longer declares it.
+
+### 21. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
+
+`UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
+given, so destroying one array could zero bytes that another array, or a shared constant such as
+`PrivateKey.ED2559_PREFIX`, still used. Every method that stores an `UnsignedByte` in an array, or builds a new array
+from an existing one, now copies it. No signature changed, so nothing fails at compile time. Three changes can alter the
+behavior of existing code:
+
+- `slice(int, int)` returned a live view of its parent. Writing to the slice with `set()`, or calling `destroy()` on it,
+  changed the parent. It now returns an independent copy, and the parent is unaffected. The reverse also holds:
+  calling `destroy()` on the parent no longer zeroes a slice taken from it. Code that keeps a slice of secret material
+  must destroy that slice as well as the parent.
+- `new UnsignedByteArray(List<UnsignedByte>)` wrapped the caller's list. Elements added to or removed from that list
+  afterwards showed up in the array. The constructor now copies the list and each element.
+- `getUnsignedBytes()` returned the array's backing list, so a caller could add, remove or replace elements through it.
+  It now returns a read-only view, and those calls throw `UnsupportedOperationException`. Change the array with
+  `append()` or `set()` instead.
+
+`of(UnsignedByte...)`, `append(UnsignedByte)`, `append(UnsignedByteArray)`, `set(int, UnsignedByte)` and `reverse()`
+copy in the same way, so the instance stored in the array is no longer the instance that was passed in.
+
+`get(int)` is unchanged. It returns the array's own `UnsignedByte`, not a copy, so destroying the returned byte zeroes
+that byte in the array. The elements of the `getUnsignedBytes()` view are the array's own instances in the same way.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): destroying a slice wiped those bytes in the parent
+keyBytes.slice(0, 16).destroy();
+
+// After (v7.0.0): a slice is a copy, so destroy the parent itself
+keyBytes.destroy();
+
+// Before (v6.x.x): destroying the parent also wiped a slice that was kept
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+
+// After (v7.0.0): the slice holds its own copy of the bytes, so destroy both
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+firstHalf.destroy();
+
+// Before (v6.x.x): a write through a slice changed the parent
+buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
+
+// After (v7.0.0): write to the parent at the absolute index
+buffer.set(4, UnsignedByte.of(0x01));
+
+// Before (v6.x.x): elements could be added through the backing list
+bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
+
+// After (v7.0.0): the list is read-only, so append to the array
+bytes.append(UnsignedByte.of(0x01));
+```
+
+### 22. Hex parsing accepts only ASCII hex digits
+
+`UnsignedByte.of(String)` parsed each digit with `BigInteger`, which accepts every character that Unicode classifies as
+a digit, such as fullwidth `Ａ` (U+FF21) and Arabic-Indic `٣` (U+0663). `UnsignedByteArray.fromHex()` also upper-cased
+its input first, which turned some non-hex characters into hex digits: `ﬀ` (U+FB00) upper-cases to `FF`, so the
+one-character string `"ﬀ"` decoded to the byte `0xFF`.
+
+Both now accept only the ASCII characters `0-9`, `a-f` and `A-F`, and throw `NumberFormatException` for anything else.
+The same applies to everything that parses hex through them: `ByteUtils.parse()`, `BinaryParser.peek()` and
+`BinaryParser.read()`, and so `XrplBinaryCodec.decode()` and the encoding of hex-valued JSON fields. Upper-case,
+lower-case and mixed-case hex is still accepted, and the exception type for invalid hex is unchanged.
+
+The message of the `NumberFormatException` no longer contains the rejected character.
+
+`UnsignedByte.of(String)` also requires exactly two characters now, and throws `NumberFormatException` otherwise. It
+used to parse the whole string as one number, so a one-character string such as `"A"` gave `0x0A` and a longer string
+with leading zeros such as `"0AB"` gave `0xAB`. `UnsignedByteArray.fromHex()` and `ByteUtils.parse()` still left-pad
+odd-length input with a zero, so they are unaffected.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-ASCII digits were accepted
+UnsignedByteArray.fromHex("\uFF21\uFF21"); // 0xAA
+UnsignedByteArray.fromHex("\uFB00");       // 0xFF
+
+// After (v7.0.0): both throw NumberFormatException. Pass ASCII hex.
+UnsignedByteArray.fromHex("AA");
+UnsignedByteArray.fromHex("FF");
+```
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.
 - The `Issue.XRP` constant is still available and works the same way.
-- The `TransactionSigner.sign()` and `TransactionSigner.multiSign()` APIs are unchanged — only the internal
-  implementation has changed. If you use these high-level APIs (e.g., via `BcSignatureService`), no migration is needed
-  for signing.
+- All `TransactionSigner` method signatures are unchanged except the removed `sign(P, Attestation)` (see
+  [XChainBridge support removed](#20-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,
+  `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and `counterpartyMultiSign()`) now
+  reject a transaction with a zero `fee()`; see [Transaction Fee Model](#3-transaction-fee-model) above.
 
 ## Additional Resources
 

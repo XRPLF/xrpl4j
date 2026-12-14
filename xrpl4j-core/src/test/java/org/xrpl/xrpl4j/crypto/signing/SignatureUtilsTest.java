@@ -49,7 +49,6 @@ import org.xrpl.xrpl4j.crypto.keys.KeyPair;
 import org.xrpl.xrpl4j.crypto.keys.Passphrase;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.crypto.keys.Seed;
-import org.xrpl.xrpl4j.model.AddressConstants;
 import org.xrpl.xrpl4j.model.client.channels.UnsignedClaim;
 import org.xrpl.xrpl4j.model.flags.AccountSetTransactionFlags;
 import org.xrpl.xrpl4j.model.flags.AmmDepositFlags;
@@ -58,8 +57,6 @@ import org.xrpl.xrpl4j.model.flags.BatchFlags;
 import org.xrpl.xrpl4j.model.flags.MpTokenIssuanceSetFlags;
 import org.xrpl.xrpl4j.model.flags.PaymentFlags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
-import org.xrpl.xrpl4j.model.ledger.AttestationClaim;
-import org.xrpl.xrpl4j.model.ledger.AttestationCreateAccount;
 import org.xrpl.xrpl4j.model.ledger.AuthAccount;
 import org.xrpl.xrpl4j.model.ledger.AuthAccountWrapper;
 import org.xrpl.xrpl4j.model.ledger.IouIssue;
@@ -99,7 +96,6 @@ import org.xrpl.xrpl4j.model.transactions.EscrowFinish;
 import org.xrpl.xrpl4j.model.transactions.Hash256;
 import org.xrpl.xrpl4j.model.transactions.ImmutableBatch.Builder;
 import org.xrpl.xrpl4j.model.transactions.ImmutablePayment;
-import org.xrpl.xrpl4j.model.transactions.ImmutableXChainBridge;
 import org.xrpl.xrpl4j.model.transactions.IssuedCurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.LoanSet;
 import org.xrpl.xrpl4j.model.transactions.MpTokenAuthorize;
@@ -113,6 +109,7 @@ import org.xrpl.xrpl4j.model.transactions.NfTokenCancelOffer;
 import org.xrpl.xrpl4j.model.transactions.NfTokenCreateOffer;
 import org.xrpl.xrpl4j.model.transactions.NfTokenId;
 import org.xrpl.xrpl4j.model.transactions.NfTokenMint;
+import org.xrpl.xrpl4j.model.transactions.NfTokenModify;
 import org.xrpl.xrpl4j.model.transactions.OfferCancel;
 import org.xrpl.xrpl4j.model.transactions.OfferCreate;
 import org.xrpl.xrpl4j.model.transactions.OracleDelete;
@@ -134,21 +131,11 @@ import org.xrpl.xrpl4j.model.transactions.Transaction;
 import org.xrpl.xrpl4j.model.transactions.TrustSet;
 import org.xrpl.xrpl4j.model.transactions.VaultClawback;
 import org.xrpl.xrpl4j.model.transactions.VaultCreate;
+import org.xrpl.xrpl4j.model.transactions.VaultData;
 import org.xrpl.xrpl4j.model.transactions.VaultDelete;
 import org.xrpl.xrpl4j.model.transactions.VaultDeposit;
 import org.xrpl.xrpl4j.model.transactions.VaultSet;
 import org.xrpl.xrpl4j.model.transactions.VaultWithdraw;
-import org.xrpl.xrpl4j.model.transactions.XChainAccountCreateCommit;
-import org.xrpl.xrpl4j.model.transactions.XChainAddAccountCreateAttestation;
-import org.xrpl.xrpl4j.model.transactions.XChainAddClaimAttestation;
-import org.xrpl.xrpl4j.model.transactions.XChainBridge;
-import org.xrpl.xrpl4j.model.transactions.XChainClaim;
-import org.xrpl.xrpl4j.model.transactions.XChainClaimId;
-import org.xrpl.xrpl4j.model.transactions.XChainCommit;
-import org.xrpl.xrpl4j.model.transactions.XChainCount;
-import org.xrpl.xrpl4j.model.transactions.XChainCreateBridge;
-import org.xrpl.xrpl4j.model.transactions.XChainCreateClaimId;
-import org.xrpl.xrpl4j.model.transactions.XChainModifyBridge;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.util.ArrayList;
@@ -163,14 +150,6 @@ import java.util.stream.IntStream;
 public class SignatureUtilsTest {
 
   private static final String HEX_PUBLIC_KEY = "027535A4E90B2189CF9885563F45C4F454B3BFAB21930089C3878A9427B4D648D9";
-  public static final ImmutableXChainBridge XCHAIN_BRIDGE = XChainBridge.builder()
-    .lockingChainDoor(Address.of("rMAXACCrp3Y8PpswXcg3bKggHX76V3F8M4")).lockingChainIssue(Issue.XRP)
-    .issuingChainDoor(Address.of("rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"))
-    .issuingChainIssue(
-      IouIssue.builder().currency("TST").issuer(Address.of("rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh")).build()
-    )
-    .build();
-
   PublicKey sourcePublicKey;
 
   @Mock
@@ -305,120 +284,6 @@ public class SignatureUtilsTest {
       .channel(Hash256.of("ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD")).build();
     assertThat(SignatureUtils.getInstance().toSignableBytes(unsignedClaim).hexValue()).isEqualTo(
       "434C4D00ABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCDABCD0000000000000001");
-  }
-
-  // ////////////////
-  // toSignableBytes (AttestationClaim)
-  // ////////////////
-
-  @Test
-  void attestationClaimToSignableBytesWhenNull() {
-    assertThrows(NullPointerException.class, () -> signatureUtils.toSignableBytes((AttestationClaim) null));
-  }
-
-  @Test
-  void attestationClaimToSignableBytes() throws JsonProcessingException {
-    when(xrplBinaryCodecMock.encode(any())).thenReturn("ABCD1234");
-    final AttestationClaim unsignedAttestation = AttestationClaim.builder().xChainBridge(
-        XChainBridge.builder().lockingChainDoor(AddressConstants.GENESIS_ACCOUNT).lockingChainIssue(Issue.XRP)
-          .issuingChainDoor(AddressConstants.GENESIS_ACCOUNT).issuingChainIssue(Issue.XRP).build())
-      .otherChainSource(AddressConstants.GENESIS_ACCOUNT).amount(XrpCurrencyAmount.ofDrops(10))
-      .attestationRewardAccount(AddressConstants.GENESIS_ACCOUNT).wasLockingChainSend(true)
-      .xChainClaimId(XChainClaimId.of(UnsignedLong.ONE)).destination(AddressConstants.GENESIS_ACCOUNT).build();
-    assertThat(signatureUtils.toSignableBytes(unsignedAttestation).hexValue()).isEqualTo("ABCD1234");
-
-    verify(objectMapperMock).writeValueAsString(any());
-    verifyNoMoreInteractions(objectMapperMock);
-    verify(xrplBinaryCodecMock).encode(any());
-    verifyNoMoreInteractions(xrplBinaryCodecMock);
-  }
-
-  @Test
-  public void attestationClaimToSignableBytesWithJsonException() throws JsonProcessingException {
-    final AttestationClaim unsignedAttestation = AttestationClaim.builder().xChainBridge(
-        XChainBridge.builder().lockingChainDoor(AddressConstants.GENESIS_ACCOUNT).lockingChainIssue(Issue.XRP)
-          .issuingChainDoor(AddressConstants.GENESIS_ACCOUNT).issuingChainIssue(Issue.XRP).build())
-      .otherChainSource(AddressConstants.GENESIS_ACCOUNT).amount(XrpCurrencyAmount.ofDrops(10))
-      .attestationRewardAccount(AddressConstants.GENESIS_ACCOUNT).wasLockingChainSend(true)
-      .xChainClaimId(XChainClaimId.of(UnsignedLong.ONE)).destination(AddressConstants.GENESIS_ACCOUNT).build();
-    doThrow(new JsonParseException(mock(JsonParser.class), "", mock(JsonLocation.class))).when(objectMapperMock)
-      .writeValueAsString(unsignedAttestation);
-    assertThrows(RuntimeException.class, () -> signatureUtils.toSignableBytes(unsignedAttestation));
-  }
-
-  @Test
-  void attestationClaimToSignableBytesActual() {
-    final AttestationClaim unsignedAttestation = AttestationClaim.builder().xChainBridge(
-        XChainBridge.builder().lockingChainDoor(AddressConstants.GENESIS_ACCOUNT).lockingChainIssue(Issue.XRP)
-          .issuingChainDoor(AddressConstants.GENESIS_ACCOUNT).issuingChainIssue(Issue.XRP).build())
-      .otherChainSource(AddressConstants.GENESIS_ACCOUNT).amount(XrpCurrencyAmount.ofDrops(10))
-      .attestationRewardAccount(AddressConstants.GENESIS_ACCOUNT).wasLockingChainSend(true)
-      .xChainClaimId(XChainClaimId.of(UnsignedLong.ONE)).destination(AddressConstants.GENESIS_ACCOUNT).build();
-    assertThat(SignatureUtils.getInstance().toSignableBytes(unsignedAttestation).hexValue()).isEqualTo(
-      "3014000000000000000161400000000000000A8314B5F762798A53D543A014CAF8B297CFF8F2F937E" +
-        "8801214B5F762798A53D543A014CAF8B297CFF8F2F937E8801514B5F762798A53D543A014CAF8B297CFF8F2F937E8001013" +
-        "01011914B5F762798A53D543A014CAF8B297CFF8F2F937E8000000000000000000000000000000000000000014B5F762798" +
-        "A53D543A014CAF8B297CFF8F2F937E80000000000000000000000000000000000000000");
-  }
-
-  // ////////////////
-  // toSignableBytes (AttestationCreateAccount)
-  // ////////////////
-
-  @Test
-  void attestationCreateAccountToSignableBytesWhenNull() {
-    assertThrows(NullPointerException.class, () -> signatureUtils.toSignableBytes((AttestationCreateAccount) null));
-  }
-
-  @Test
-  void attestationCreateToSignableBytes() throws JsonProcessingException {
-    when(xrplBinaryCodecMock.encode(any())).thenReturn("ABCD1234");
-    final AttestationCreateAccount unsignedAttestation = AttestationCreateAccount.builder().xChainBridge(
-        XChainBridge.builder().lockingChainDoor(AddressConstants.GENESIS_ACCOUNT).lockingChainIssue(Issue.XRP)
-          .issuingChainDoor(AddressConstants.GENESIS_ACCOUNT).issuingChainIssue(Issue.XRP).build())
-      .otherChainSource(AddressConstants.GENESIS_ACCOUNT).amount(XrpCurrencyAmount.ofDrops(10))
-      .attestationRewardAccount(AddressConstants.GENESIS_ACCOUNT).wasLockingChainSend(true)
-      .destination(AddressConstants.GENESIS_ACCOUNT).xChainAccountCreateCount(XChainCount.of(UnsignedLong.ONE))
-      .signatureReward(XrpCurrencyAmount.ofDrops(200)).build();
-
-    assertThat(signatureUtils.toSignableBytes(unsignedAttestation).hexValue()).isEqualTo("ABCD1234");
-
-    verify(objectMapperMock).writeValueAsString(any());
-    verifyNoMoreInteractions(objectMapperMock);
-    verify(xrplBinaryCodecMock).encode(any());
-    verifyNoMoreInteractions(xrplBinaryCodecMock);
-  }
-
-  @Test
-  public void attestationCreateToSignableBytesWithJsonException() throws JsonProcessingException {
-    final AttestationCreateAccount unsignedAttestation = AttestationCreateAccount.builder().xChainBridge(
-        XChainBridge.builder().lockingChainDoor(AddressConstants.GENESIS_ACCOUNT).lockingChainIssue(Issue.XRP)
-          .issuingChainDoor(AddressConstants.GENESIS_ACCOUNT).issuingChainIssue(Issue.XRP).build())
-      .otherChainSource(AddressConstants.GENESIS_ACCOUNT).amount(XrpCurrencyAmount.ofDrops(10))
-      .attestationRewardAccount(AddressConstants.GENESIS_ACCOUNT).wasLockingChainSend(true)
-      .destination(AddressConstants.GENESIS_ACCOUNT).xChainAccountCreateCount(XChainCount.of(UnsignedLong.ONE))
-      .signatureReward(XrpCurrencyAmount.ofDrops(200)).build();
-
-    doThrow(new JsonParseException(mock(JsonParser.class), "", mock(JsonLocation.class))).when(objectMapperMock)
-      .writeValueAsString(unsignedAttestation);
-    assertThrows(RuntimeException.class, () -> signatureUtils.toSignableBytes(unsignedAttestation));
-  }
-
-  @Test
-  void attestationCreateToSignableBytesActual() {
-    final AttestationCreateAccount unsignedAttestation = AttestationCreateAccount.builder().xChainBridge(
-        XChainBridge.builder().lockingChainDoor(AddressConstants.GENESIS_ACCOUNT).lockingChainIssue(Issue.XRP)
-          .issuingChainDoor(AddressConstants.GENESIS_ACCOUNT).issuingChainIssue(Issue.XRP).build())
-      .otherChainSource(AddressConstants.GENESIS_ACCOUNT).amount(XrpCurrencyAmount.ofDrops(10))
-      .attestationRewardAccount(AddressConstants.GENESIS_ACCOUNT).wasLockingChainSend(true)
-      .destination(AddressConstants.GENESIS_ACCOUNT).xChainAccountCreateCount(XChainCount.of(UnsignedLong.ONE))
-      .signatureReward(XrpCurrencyAmount.ofDrops(200)).build();
-
-    assertThat(SignatureUtils.getInstance().toSignableBytes(unsignedAttestation).hexValue()).isEqualTo(
-      "3015000000000000000161400000000000000A601D40000000000000C88314B5F762798A53D543A014C" +
-        "AF8B297CFF8F2F937E8801214B5F762798A53D543A014CAF8B297CFF8F2F937E8801514B5F762798A53D543A014CAF8B297CF" +
-        "F8F2F937E800101301011914B5F762798A53D543A014CAF8B297CFF8F2F937E80000000000000000000000000000000000000" +
-        "00014B5F762798A53D543A014CAF8B297CFF8F2F937E80000000000000000000000000000000000000000");
   }
 
   // ////////////////
@@ -572,6 +437,70 @@ public class SignatureUtilsTest {
   }
 
   // ////////////////
+  // toCounterpartySignableBytes (LoanSet)
+  // ////////////////
+
+  @Test
+  void toCounterpartySignableBytesWithNullTransaction() {
+    assertThrows(NullPointerException.class, () -> signatureUtils.toCounterpartySignableBytes(null));
+  }
+
+  @Test
+  void toCounterpartySignableBytes() throws JsonProcessingException {
+    LoanSet loanSet = createLoanSet();
+
+    when(xrplBinaryCodecMock.encodeForSigningCounterparty(anyString())).thenReturn("CAFE1234");
+
+    UnsignedByteArray actual = signatureUtils.toCounterpartySignableBytes(loanSet);
+    assertThat(actual.hexValue()).isEqualTo("CAFE1234");
+
+    verify(objectMapperMock).writeValueAsString(loanSet);
+    verifyNoMoreInteractions(objectMapperMock);
+    verify(xrplBinaryCodecMock).encodeForSigningCounterparty(anyString());
+    verifyNoMoreInteractions(xrplBinaryCodecMock);
+  }
+
+  @Test
+  void toCounterpartySignableBytesWithJsonException() throws JsonProcessingException {
+    LoanSet loanSet = createLoanSet();
+    doThrow(new JsonParseException(mock(JsonParser.class), "", mock(JsonLocation.class)))
+      .when(objectMapperMock).writeValueAsString(loanSet);
+    assertThrows(RuntimeException.class, () -> signatureUtils.toCounterpartySignableBytes(loanSet));
+  }
+
+  // ////////////////
+  // toSponsorSignableBytes (Transaction)
+  // ////////////////
+
+  @Test
+  void toSponsorSignableBytesWithNullTransaction() {
+    assertThrows(NullPointerException.class, () -> signatureUtils.toSponsorSignableBytes(null));
+  }
+
+  @Test
+  void toSponsorSignableBytes() throws JsonProcessingException {
+    Payment payment = createPayment1();
+
+    when(xrplBinaryCodecMock.encodeForSigningSponsor(anyString())).thenReturn("CAFE1234");
+
+    UnsignedByteArray actual = signatureUtils.toSponsorSignableBytes(payment);
+    assertThat(actual.hexValue()).isEqualTo("CAFE1234");
+
+    verify(objectMapperMock).writeValueAsString(payment);
+    verifyNoMoreInteractions(objectMapperMock);
+    verify(xrplBinaryCodecMock).encodeForSigningSponsor(anyString());
+    verifyNoMoreInteractions(xrplBinaryCodecMock);
+  }
+
+  @Test
+  void toSponsorSignableBytesWithJsonException() throws JsonProcessingException {
+    Payment payment = createPayment1();
+    doThrow(new JsonParseException(mock(JsonParser.class), "", mock(JsonLocation.class)))
+      .when(objectMapperMock).writeValueAsString(payment);
+    assertThrows(RuntimeException.class, () -> signatureUtils.toSponsorSignableBytes(payment));
+  }
+
+  // ////////////////
   // toCounterpartyMultiSignableBytes (LoanSet)
   // ////////////////
 
@@ -591,7 +520,7 @@ public class SignatureUtilsTest {
   void toCounterpartyMultiSignableBytes() throws JsonProcessingException {
     LoanSet loanSet = createLoanSet();
 
-    when(xrplBinaryCodecMock.encodeForMultiSigningWithSigningPubKey(anyString(), anyString())).thenReturn("CAFE1234");
+    when(xrplBinaryCodecMock.encodeForMultiSigningCounterparty(anyString(), anyString())).thenReturn("CAFE1234");
 
     UnsignedByteArray actual = signatureUtils.toCounterpartyMultiSignableBytes(
       loanSet, sourcePublicKey.deriveAddress()
@@ -600,7 +529,7 @@ public class SignatureUtilsTest {
 
     verify(objectMapperMock).writeValueAsString(loanSet);
     verifyNoMoreInteractions(objectMapperMock);
-    verify(xrplBinaryCodecMock).encodeForMultiSigningWithSigningPubKey(anyString(), anyString());
+    verify(xrplBinaryCodecMock).encodeForMultiSigningCounterparty(anyString(), anyString());
     verifyNoMoreInteractions(xrplBinaryCodecMock);
   }
 
@@ -649,7 +578,7 @@ public class SignatureUtilsTest {
   void toSponsorMultiSignableBytes() throws JsonProcessingException {
     Payment payment = createPayment1();
 
-    when(xrplBinaryCodecMock.encodeForMultiSigningWithSigningPubKey(anyString(), anyString())).thenReturn("CAFE1234");
+    when(xrplBinaryCodecMock.encodeForMultiSigningSponsor(anyString(), anyString())).thenReturn("CAFE1234");
 
     UnsignedByteArray actual = signatureUtils.toSponsorMultiSignableBytes(
       payment, sourcePublicKey.deriveAddress()
@@ -658,7 +587,7 @@ public class SignatureUtilsTest {
 
     verify(objectMapperMock).writeValueAsString(payment);
     verifyNoMoreInteractions(objectMapperMock);
-    verify(xrplBinaryCodecMock).encodeForMultiSigningWithSigningPubKey(anyString(), anyString());
+    verify(xrplBinaryCodecMock).encodeForMultiSigningSponsor(anyString(), anyString());
     verifyNoMoreInteractions(xrplBinaryCodecMock);
   }
 
@@ -1023,6 +952,14 @@ public class SignatureUtilsTest {
   }
 
   @Test
+  public void addSignatureToTransactionNfTokenModify() {
+    NfTokenId id = NfTokenId.of("000B013A95F14B0044F78A264E41713C64B5F89242540EE208C3098E00000D65");
+    NfTokenModify nfTokenModify = NfTokenModify.builder().fee(XrpCurrencyAmount.ofDrops(1))
+      .account(sourcePublicKey.deriveAddress()).signingPublicKey(sourcePublicKey).nfTokenId(id).build();
+    addSignatureToTransactionHelper(nfTokenModify);
+  }
+
+  @Test
   public void addSignatureToTransactionNfTokenBurn() {
     NfTokenId id = NfTokenId.of("000B013A95F14B0044F78A264E41713C64B5F89242540EE208C3098E00000D65");
     NfTokenBurn nfTokenBurn = NfTokenBurn.builder().fee(XrpCurrencyAmount.ofDrops(1))
@@ -1186,101 +1123,6 @@ public class SignatureUtilsTest {
           .value("314.159").build()).build();
 
     addSignatureToTransactionHelper(clawback);
-  }
-
-  @Test
-  void addSignatureToXChainAccountCreateCommit() {
-    XChainAccountCreateCommit commit = XChainAccountCreateCommit.builder().account(sourcePublicKey.deriveAddress())
-      .fee(XrpCurrencyAmount.ofDrops(1)).sequence(UnsignedInteger.ONE)
-      .destination(Address.of("rD323VyRjgzzhY4bFpo44rmyh2neB5d8Mo")).amount(XrpCurrencyAmount.ofDrops(20000000))
-      .signatureReward(XrpCurrencyAmount.ofDrops(100)).signingPublicKey(sourcePublicKey).xChainBridge(XCHAIN_BRIDGE)
-      .build();
-
-    addSignatureToTransactionHelper(commit);
-  }
-
-  @Test
-  void addSignatureToXChainAddAccountCreateAttestation() {
-    XChainAddAccountCreateAttestation transaction = XChainAddAccountCreateAttestation.builder()
-      .account(sourcePublicKey.deriveAddress()).otherChainSource(Address.of("rUzB7yg1LcFa7m3q1hfrjr5w53vcWzNh3U"))
-      .destination(Address.of("rJMfWNVbyjcCtds8kpoEjEbYQ41J5B6MUd")).amount(XrpCurrencyAmount.ofDrops(2000000000))
-      .publicKey(sourcePublicKey).wasLockingChainSend(true)
-      .attestationRewardAccount(Address.of("rpFp36UHW6FpEcZjZqq5jSJWY6UCj3k4Es"))
-      .attestationSignerAccount(Address.of("rpWLegmW9WrFBzHUj7brhQNZzrxgLj9oxw"))
-      .xChainAccountCreateCount(XChainCount.of(UnsignedLong.valueOf(2))).signatureReward(XrpCurrencyAmount.ofDrops(204))
-      .xChainBridge(XCHAIN_BRIDGE).fee(XrpCurrencyAmount.ofDrops(20)).sequence(UnsignedInteger.ONE)
-      .signingPublicKey(sourcePublicKey).signature(Signature.fromBase16(
-        "F95675BA8FDA21030DE1B687937A79E8491CE51832D6BEEBC071484FA5AF5B8A0E" +
-          "9AFF11A4AA46F09ECFFB04C6A8DAE8284AF3ED8128C7D0046D842448478500")).build();
-
-    addSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addSignatureToXChainAddClaimAttestation() {
-    XChainAddClaimAttestation transaction = XChainAddClaimAttestation.builder().account(sourcePublicKey.deriveAddress())
-      .amount(XrpCurrencyAmount.ofDrops(10000000))
-      .attestationRewardAccount(Address.of("rsqvD8WFFEBBv4nztpoW9YYXJ7eRzLrtc3"))
-      .attestationSignerAccount(Address.of("rsqvD8WFFEBBv4nztpoW9YYXJ7eRzLrtc3"))
-      .destination(Address.of("rJdTJRJZ6GXCCRaamHJgEqVzB7Zy4557Pi")).fee(XrpCurrencyAmount.ofDrops(20))
-      .lastLedgerSequence(UnsignedInteger.valueOf(19))
-      .otherChainSource(Address.of("raFcdz1g8LWJDJWJE2ZKLRGdmUmsTyxaym")).sequence(UnsignedInteger.valueOf(9))
-      .publicKey(sourcePublicKey).signingPublicKey(sourcePublicKey).signature(Signature.fromBase16(
-        "F95675BA8FDA21030DE1B687937A79E8491CE51832D6BEEBC071484FA5AF5B8A0E" +
-          "9AFF11A4AA46F09ECFFB04C6A8DAE8284AF3ED8128C7D0046D842448478500")).wasLockingChainSend(true)
-      .xChainBridge(XCHAIN_BRIDGE).xChainClaimId(XChainClaimId.of(UnsignedLong.ONE)).build();
-
-    addSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addSignatureToXChainClaim() {
-    XChainClaim transaction = XChainClaim.builder().account(sourcePublicKey.deriveAddress())
-      .fee(XrpCurrencyAmount.ofDrops(12)).sequence(UnsignedInteger.ONE).signingPublicKey(sourcePublicKey)
-      .amount(XrpCurrencyAmount.ofDrops(10000)).xChainClaimId(XChainClaimId.of(UnsignedLong.valueOf(0x13F)))
-      .destination(Address.of("rahDmoXrtPdh7sUdrPjini3gcnTVYjbjjw")).xChainBridge(XCHAIN_BRIDGE).build();
-
-    addSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addSignatureToXChainCommit() {
-    XChainCommit transaction = XChainCommit.builder().fee(XrpCurrencyAmount.ofDrops(10)).sequence(UnsignedInteger.ONE)
-      .account(sourcePublicKey.deriveAddress()).amount(XrpCurrencyAmount.ofDrops(10000))
-      .xChainClaimId(XChainClaimId.of(UnsignedLong.valueOf(0x13f))).xChainBridge(XCHAIN_BRIDGE)
-      .signingPublicKey(sourcePublicKey).build();
-
-    addSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addSignatureToXChainCreateBridge() {
-    XChainCreateBridge transaction = XChainCreateBridge.builder().fee(XrpCurrencyAmount.ofDrops(10))
-      .sequence(UnsignedInteger.ONE).account(sourcePublicKey.deriveAddress())
-      .signatureReward(XrpCurrencyAmount.ofDrops(200)).xChainBridge(XCHAIN_BRIDGE).signingPublicKey(sourcePublicKey)
-      .build();
-
-    addSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addSignatureToXChainCreateClaimId() {
-    XChainCreateClaimId transaction = XChainCreateClaimId.builder().fee(XrpCurrencyAmount.ofDrops(10))
-      .sequence(UnsignedInteger.ONE).account(sourcePublicKey.deriveAddress())
-      .otherChainSource(Address.of("rMTi57fNy2UkUb4RcdoUeJm7gjxVQvxzUo"))
-      .signatureReward(XrpCurrencyAmount.ofDrops(100)).xChainBridge(XCHAIN_BRIDGE).signingPublicKey(sourcePublicKey)
-      .build();
-
-    addSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addSignatureToXChainModifyBridge() {
-    XChainModifyBridge transaction = XChainModifyBridge.builder().fee(XrpCurrencyAmount.ofDrops(10))
-      .sequence(UnsignedInteger.ONE).account(sourcePublicKey.deriveAddress()).xChainBridge(XCHAIN_BRIDGE)
-      .signingPublicKey(sourcePublicKey).build();
-
-    addSignatureToTransactionHelper(transaction);
   }
 
   @Test
@@ -1450,6 +1292,7 @@ public class SignatureUtilsTest {
     VaultDelete transaction = VaultDelete.builder()
       .account(sourcePublicKey.deriveAddress())
       .vaultId(Hash256.of("0123456789012345678901234567890123456789012345678901234567891234"))
+      .memoData(VaultData.of("48656C6C6F"))
       .fee(XrpCurrencyAmount.ofDrops(10))
       .sequence(UnsignedInteger.valueOf(391))
       .signingPublicKey(sourcePublicKey)
@@ -1478,6 +1321,24 @@ public class SignatureUtilsTest {
       .account(sourcePublicKey.deriveAddress())
       .vaultId(Hash256.of("0123456789012345678901234567890123456789012345678901234567891234"))
       .amount(XrpCurrencyAmount.ofDrops(500))
+      .fee(XrpCurrencyAmount.ofDrops(10))
+      .sequence(UnsignedInteger.valueOf(391))
+      .signingPublicKey(sourcePublicKey)
+      .build();
+
+    addSignatureToTransactionHelper(transaction);
+  }
+
+  @Test
+  void addSignatureToVaultWithdrawWithCredentialIds() {
+    VaultWithdraw transaction = VaultWithdraw.builder()
+      .account(sourcePublicKey.deriveAddress())
+      .vaultId(Hash256.of("0123456789012345678901234567890123456789012345678901234567891234"))
+      .amount(XrpCurrencyAmount.ofDrops(500))
+      .addCredentialIds(
+        Hash256.of("000000000000000000000000000000000000000000000000000000000000000A"),
+        Hash256.of("000000000000000000000000000000000000000000000000000000000000000B")
+      )
       .fee(XrpCurrencyAmount.ofDrops(10))
       .sequence(UnsignedInteger.valueOf(391))
       .signingPublicKey(sourcePublicKey)
@@ -1655,6 +1516,14 @@ public class SignatureUtilsTest {
   }
 
   @Test
+  public void addMultiSignaturesToTransactionNfTokenModify() {
+    NfTokenId id = NfTokenId.of("000B013A95F14B0044F78A264E41713C64B5F89242540EE208C3098E00000D65");
+    NfTokenModify nfTokenModify = NfTokenModify.builder().fee(XrpCurrencyAmount.ofDrops(1))
+      .account(sourcePublicKey.deriveAddress()).nfTokenId(id).build();
+    addMultiSignatureToTransactionHelper(nfTokenModify);
+  }
+
+  @Test
   public void addMultiSignaturesToTransactionNfTokenBurn() {
     NfTokenId id = NfTokenId.of("000B013A95F14B0044F78A264E41713C64B5F89242540EE208C3098E00000D65");
     NfTokenBurn nfTokenBurn = NfTokenBurn.builder().fee(XrpCurrencyAmount.ofDrops(1))
@@ -1767,95 +1636,6 @@ public class SignatureUtilsTest {
       .sequence(UnsignedInteger.valueOf(9)).flags(TransactionFlags.UNSET).build();
 
     addMultiSignatureToTransactionHelper(ammDelete);
-  }
-
-  @Test
-  void addMultiSignatureToXChainAccountCreateCommit() {
-    XChainAccountCreateCommit transaction = XChainAccountCreateCommit.builder().account(sourcePublicKey.deriveAddress())
-      .fee(XrpCurrencyAmount.ofDrops(1)).sequence(UnsignedInteger.ONE)
-      .destination(Address.of("rD323VyRjgzzhY4bFpo44rmyh2neB5d8Mo")).amount(XrpCurrencyAmount.ofDrops(20000000))
-      .signatureReward(XrpCurrencyAmount.ofDrops(100)).xChainBridge(XCHAIN_BRIDGE).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addMultiSignatureToXChainAddAccountCreateAttestation() {
-    XChainAddAccountCreateAttestation transaction = XChainAddAccountCreateAttestation.builder()
-      .account(sourcePublicKey.deriveAddress()).otherChainSource(Address.of("rUzB7yg1LcFa7m3q1hfrjr5w53vcWzNh3U"))
-      .destination(Address.of("rJMfWNVbyjcCtds8kpoEjEbYQ41J5B6MUd")).amount(XrpCurrencyAmount.ofDrops(2000000000))
-      .publicKey(sourcePublicKey).wasLockingChainSend(true)
-      .attestationRewardAccount(Address.of("rpFp36UHW6FpEcZjZqq5jSJWY6UCj3k4Es"))
-      .attestationSignerAccount(Address.of("rpWLegmW9WrFBzHUj7brhQNZzrxgLj9oxw"))
-      .xChainAccountCreateCount(XChainCount.of(UnsignedLong.valueOf(2))).signatureReward(XrpCurrencyAmount.ofDrops(204))
-      .xChainBridge(XCHAIN_BRIDGE).fee(XrpCurrencyAmount.ofDrops(20)).sequence(UnsignedInteger.ONE).signature(
-        Signature.fromBase16("F95675BA8FDA21030DE1B687937A79E8491CE51832D6BEEBC071484FA5AF5B8A0E" +
-          "9AFF11A4AA46F09ECFFB04C6A8DAE8284AF3ED8128C7D0046D842448478500")).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addMultiSignatureToXChainAddClaimAttestation() {
-    XChainAddClaimAttestation transaction = XChainAddClaimAttestation.builder().account(sourcePublicKey.deriveAddress())
-      .amount(XrpCurrencyAmount.ofDrops(10000000))
-      .attestationRewardAccount(Address.of("rsqvD8WFFEBBv4nztpoW9YYXJ7eRzLrtc3"))
-      .attestationSignerAccount(Address.of("rsqvD8WFFEBBv4nztpoW9YYXJ7eRzLrtc3"))
-      .destination(Address.of("rJdTJRJZ6GXCCRaamHJgEqVzB7Zy4557Pi")).fee(XrpCurrencyAmount.ofDrops(20))
-      .lastLedgerSequence(UnsignedInteger.valueOf(19))
-      .otherChainSource(Address.of("raFcdz1g8LWJDJWJE2ZKLRGdmUmsTyxaym")).sequence(UnsignedInteger.valueOf(9))
-      .publicKey(sourcePublicKey).signature(Signature.fromBase16(
-        "F95675BA8FDA21030DE1B687937A79E8491CE51832D6BEEBC071484FA5AF5B8A0E" +
-          "9AFF11A4AA46F09ECFFB04C6A8DAE8284AF3ED8128C7D0046D842448478500")).wasLockingChainSend(true)
-      .xChainBridge(XCHAIN_BRIDGE).xChainClaimId(XChainClaimId.of(UnsignedLong.ONE)).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addMultiSignatureToXChainClaim() {
-    XChainClaim transaction = XChainClaim.builder().account(sourcePublicKey.deriveAddress())
-      .fee(XrpCurrencyAmount.ofDrops(12)).sequence(UnsignedInteger.ONE).amount(XrpCurrencyAmount.ofDrops(10000))
-      .xChainClaimId(XChainClaimId.of(UnsignedLong.valueOf(0x13F)))
-      .destination(Address.of("rahDmoXrtPdh7sUdrPjini3gcnTVYjbjjw")).xChainBridge(XCHAIN_BRIDGE).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addMultiSignatureToXChainCommit() {
-    XChainCommit transaction = XChainCommit.builder().fee(XrpCurrencyAmount.ofDrops(10)).sequence(UnsignedInteger.ONE)
-      .account(sourcePublicKey.deriveAddress()).amount(XrpCurrencyAmount.ofDrops(10000))
-      .xChainClaimId(XChainClaimId.of(UnsignedLong.valueOf(0x13f))).xChainBridge(XCHAIN_BRIDGE).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addMultiSignatureToXChainCreateBridge() {
-    XChainCreateBridge transaction = XChainCreateBridge.builder().fee(XrpCurrencyAmount.ofDrops(10))
-      .sequence(UnsignedInteger.ONE).account(sourcePublicKey.deriveAddress())
-      .signatureReward(XrpCurrencyAmount.ofDrops(200)).xChainBridge(XCHAIN_BRIDGE).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addMultiSignatureToXChainCreateClaimId() {
-    XChainCreateClaimId transaction = XChainCreateClaimId.builder().fee(XrpCurrencyAmount.ofDrops(10))
-      .sequence(UnsignedInteger.ONE).account(sourcePublicKey.deriveAddress())
-      .otherChainSource(Address.of("rMTi57fNy2UkUb4RcdoUeJm7gjxVQvxzUo"))
-      .signatureReward(XrpCurrencyAmount.ofDrops(100)).xChainBridge(XCHAIN_BRIDGE).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
-  }
-
-  @Test
-  void addMultiSignatureToXChainModifyBridge() {
-    XChainModifyBridge transaction = XChainModifyBridge.builder().fee(XrpCurrencyAmount.ofDrops(10))
-      .sequence(UnsignedInteger.ONE).account(sourcePublicKey.deriveAddress()).xChainBridge(XCHAIN_BRIDGE).build();
-
-    addMultiSignatureToTransactionHelper(transaction);
   }
 
   @Test
@@ -2019,6 +1799,7 @@ public class SignatureUtilsTest {
     VaultDelete transaction = VaultDelete.builder()
       .account(sourcePublicKey.deriveAddress())
       .vaultId(Hash256.of("0123456789012345678901234567890123456789012345678901234567891234"))
+      .memoData(VaultData.of("48656C6C6F"))
       .fee(XrpCurrencyAmount.ofDrops(10))
       .sequence(UnsignedInteger.valueOf(391))
       .build();

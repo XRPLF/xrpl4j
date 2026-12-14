@@ -21,6 +21,7 @@ package org.xrpl.xrpl4j.model.transactions;
  */
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -33,7 +34,9 @@ import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.model.flags.BatchFlags;
 
 import java.math.BigInteger;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -112,32 +115,88 @@ public interface Batch extends Transaction {
    * @see "https://xls.xrpl.org/xls/XLS-0056-batch.html#23-failure-conditions"
    */
   @JsonProperty("RawTransactions")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<RawTransactionWrapper> rawTransactions();
 
   /**
    * Optional list of batch signers for multi-account batch transactions.
    *
-   * <p>A {@link BatchSigner} entry is required for every account that has at least one inner transaction, <em>or</em>
-   * that would ordinarily have to sign at least one of the inner transactions (e.g., a co-signer or delegate). When
-   * multiple such accounts exist and no {@code BatchSigners} array is provided, rippled rejects the outer transaction
-   * with {@code tefBAD_AUTH}.
+   * <p>A {@link BatchSigner} entry is required for every account, other than the outer {@link #account()}, that
+   * would ordinarily have to sign at least one of the inner transactions: the inner {@code Account} (or its
+   * {@code Delegate} when one is present), a {@code Sponsor} that carries a {@code SponsorSignature}, and a
+   * {@code LoanSet} {@code Counterparty}. This set is exposed by {@link #requiredSigners()}. When such accounts exist
+   * and no {@code BatchSigners} array is provided, xrpld rejects the outer transaction with {@code temBAD_SIGNER}.
    *
    * <p>Pseudo-accounts (e.g., vault or MPT-issuance accounts) cannot sign batch entries. A {@link BatchSigner} entry
-   * that references a pseudo-account is rejected by rippled with {@code tefBAD_AUTH}. xrpl4j does not enforce this
+   * that references a pseudo-account is rejected by xrpld with {@code tefBAD_AUTH}. xrpl4j does not enforce this
    * at construction time because pseudo-account status is ledger state that is unknowable from an address alone.
    *
    * <p>Notes on the current ({@code V1_1}) design:
    * <ul>
    *   <li>Entries are auto-sorted ascending by {@code Account} address (required by the wire format).</li>
    *   <li>There is a hard cap of 24 entries, independent of the number of inner transactions.</li>
-   *   <li>Extra signers are allowed: an account may sign without having its own inner transaction (e.g.,
-   *       co-signer or delegate).</li>
+   *   <li>When non-empty, entries must match {@link #requiredSigners()} exactly (no missing and no extra
+   *       accounts). A co-signer of a multi-signing account belongs in that entry's nested {@code Signers} array,
+   *       not as its own BatchSigner; the outer account may itself appear there as such a co-signer.</li>
    * </ul>
    *
    * @return A {@link List} of {@link BatchSignerWrapper} containing the batch signers.
    */
   @JsonProperty("BatchSigners")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<BatchSignerWrapper> batchSigners();
+
+  /**
+   * The set of accounts that must appear in {@link #batchSigners()}, derived from the inner transactions.
+   *
+   * <p>xrpld builds the identical set in {@code Batch::preflightSigValidated}, which requires the
+   * {@code BatchSigners} to match it exactly — rejecting an array that omits a required signer <em>or</em> carries an
+   * extra one (XLS-56 §2.3, BatchSigners items 5 and 6). {@link #checkBatchSigners()} enforces the same exact match
+   * whenever {@code BatchSigners} is non-empty. Each inner contributes:
+   * <ul>
+   *   <li>its <em>initiator</em> — its {@code Delegate} when one is present, otherwise its {@code Account};</li>
+   *   <li>its {@code Sponsor}, when the inner also carries a {@code SponsorSignature}; and</li>
+   *   <li>a {@code LoanSet}'s {@code Counterparty}, when present.</li>
+   * </ul>
+   * The outer {@link #account()} is excluded throughout, because it authorises its own inner transactions with the
+   * signature it puts on the Batch itself.
+   *
+   * <p>Maintenance note: xrpld keys the Counterparty rule on the presence of the {@code Counterparty} field on
+   * <em>any</em> inner transaction, whereas this method keys on {@code instanceof LoanSet} because {@code LoanSet} is
+   * currently the only transaction type that carries that field. If a future transaction type gains a
+   * {@code Counterparty}, this method must be extended or {@link #checkBatchSigners()} will reject validated Batches
+   * containing it.
+   *
+   * <p>Each account in this set also contributes at least one base fee to the Batch's transaction cost. When pricing
+   * a Batch before its signatures exist, use
+   * {@link org.xrpl.xrpl4j.model.client.fees.FeeParams#forBatch(org.xrpl.xrpl4j.model.client.fees.FeeResult, Batch)}
+   * to declare how many signatures each of these accounts will supply.
+   *
+   * @return An unmodifiable {@link Set} of {@link Address}es that must sign this Batch, which may be empty when every
+   *   inner transaction belongs to the outer account.
+   */
+  @JsonIgnore
+  default Set<Address> requiredSigners() {
+    final Address outerAccount = this.account();
+    return this.rawTransactions().stream()
+      .map(RawTransactionWrapper::rawTransaction)
+      .flatMap(innerTransaction -> {
+        final Stream.Builder<Address> signers = Stream.builder();
+        // Initiator: the Delegate signs on behalf of the account holder when present, otherwise the Account.
+        signers.add(innerTransaction.delegate().orElseGet(innerTransaction::account));
+        // A Sponsor must also sign when the inner carries a SponsorSignature.
+        if (innerTransaction.sponsorSignature().isPresent()) {
+          innerTransaction.sponsor().ifPresent(signers::add);
+        }
+        // A LoanSet's Counterparty must also sign.
+        if (innerTransaction instanceof LoanSet) {
+          ((LoanSet) innerTransaction).counterparty().ifPresent(signers::add);
+        }
+        return signers.build();
+      })
+      .filter(address -> !address.equals(outerAccount))
+      .collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), Collections::unmodifiableSet));
+  }
 
   /**
    * Internal flag used to prevent infinite recursion when auto-sorting {@link #batchSigners()}.
@@ -258,13 +317,28 @@ public interface Batch extends Transaction {
    * Validates BatchSigners constraints and auto-sorts entries by {@code Account} in ascending order (required by
    * V1_1). Follows the same normalizing {@link Value.Check} pattern as {@link BatchSigner#checkAndNormalize()}.
    *
-   * <p>Notes on the current ({@code V1_1}) design:
+   * <p>Each rule below maps to the {@code BatchSigners} failure conditions in XLS-56 §2.3 and to
+   * {@code Batch::preflight} / {@code Batch::preflightSigValidated} in xrpld:
    * <ul>
-   *   <li>BatchSigners are auto-sorted ascending by Account (temBAD_SIGNER if out of order on-chain).</li>
-   *   <li>There is a hard cap of 24 BatchSigners, independent of the number of inner transactions.</li>
-   *   <li>No "extra signers" check is performed: co-signers/delegates are allowed without their own inner
-   *       transaction.</li>
+   *   <li>Item 1: at most 24 BatchSigners, independent of the number of inner transactions.</li>
+   *   <li>Item 2: the outer {@link #account()} must not be a BatchSigner {@code Account}.</li>
+   *   <li>Item 3: no duplicate BatchSigner {@code Account}s.</li>
+   *   <li>Item 4: BatchSigners must be strictly ascending by {@code Account}. xrpld rejects an unsorted array;
+   *       xrpl4j instead normalizes by auto-sorting on construction, so callers need not pre-sort. This cannot
+   *       invalidate any signature: a BatchSigner's signature covers only the outer Account, sequence, Flags, the
+   *       inner transaction IDs and the signer's own Account (never the BatchSigners array), and the outer
+   *       signature is always computed over an already-constructed, and therefore already-sorted, Batch.</li>
+   *   <li>Items 5 and 6: when BatchSigners is non-empty it must equal {@link #requiredSigners()} exactly, with no
+   *       extra and no missing entries.</li>
    * </ul>
+   *
+   * <p>Deliberate deviation: XLS-56 item 6 also rejects a Batch whose {@code BatchSigners} is absent while inner
+   * transactions require signers. xrpl4j does <em>not</em> enforce that at construction time, because the
+   * multi-account signing workflow must first build the Batch without any BatchSigners in order to produce the
+   * payload that each BatchSigner signs, and only afterwards rebuild it with the collected signatures. xrpld makes
+   * the same allowance for unsigned proposals (the {@code TapProposal} exemption in
+   * {@code Batch::preflightSigValidated}); a submitted Batch that still lacks required BatchSigners is rejected by
+   * the server with {@code temBAD_SIGNER}.
    */
   @Value.Check
   default Batch checkBatchSigners() {
@@ -288,65 +362,58 @@ public interface Batch extends Transaction {
       this.batchSigners().size()
     );
 
-    // Check 3: Outer account must not appear in BatchSigners (directly or via nested Signers)
+    // Check 3: Outer account must not appear as a BatchSigner Account (XLS-56 §2.3, BatchSigners item 2; xrpld
+    // returns temBAD_SIGNER). Only the BatchSigner's own Account is compared, mirroring xrpld's Batch::preflight. The
+    // outer account MAY legitimately appear inside another BatchSigner's nested `Signers` array: there it is merely a
+    // member of that account's SignerList contributing quorum weight, not a signer of an inner transaction. xrpld
+    // only forbids a nested signer from being the BatchSigner account itself (see STTx::checkBatchMultiSign), and
+    // Testnet has validated Batch transactions with the outer account nested in this way.
     final Optional<BatchSigner> firstSignerMatchingOuterAccount = this.batchSigners().stream()
       .map(BatchSignerWrapper::batchSigner)
-      .filter(batchSigner -> {
-        if (batchSigner.account().equals(this.account())) {
-          return true;
-        }
-        return batchSigner.signers().stream()
-          .anyMatch(signerWrapper -> signerWrapper.signer().account().equals(this.account()));
-      })
+      .filter(batchSigner -> batchSigner.account().equals(this.account()))
       .findFirst();
 
     Preconditions.checkArgument(
       !firstSignerMatchingOuterAccount.isPresent(),
-      "The Account submitting a Batch transaction must not sign any inner transactions. " +
-        "Found BatchSigner matching outer account: %s",
+      "The outer Account must not appear as a BatchSigner Account; it authorises its own inner transactions " +
+        "with the Batch signature itself. Found BatchSigner for the outer Account: %s",
       firstSignerMatchingOuterAccount.orElse(null)
     );
 
-    // Check 4: When BatchSigners is non-empty, every account required to sign an inner transaction (excluding
-    // the outer account) must have a corresponding BatchSigner entry.
+    // Checks 4 and 5: When BatchSigners is non-empty it must match the required-signer set exactly (XLS-56 §2.3,
+    // BatchSigners items 5 and 6; xrpld returns temBAD_SIGNER for either a missing or an extra entry). The
+    // required-signer set (initiator, sponsor, and LoanSet counterparty, with the outer account excluded) is derived
+    // by requiredSigners(), which is the single source of truth. That set depends only on the inner transactions'
+    // fields, never on ledger state, so it can be checked here. Note that the co-signers of a multi-signing
+    // BatchSigner belong in that entry's nested `Signers` array, not as additional BatchSigner entries.
     if (!this.batchSigners().isEmpty()) {
-      // Compute the set of accounts that require signatures (excluding the outer account, which signs the Batch
-      // itself). For each inner transaction, the required signer is its Delegate if present (the delegate signs
-      // on behalf of the account holder), otherwise the transaction's Account. A LoanSet's Counterparty must also
-      // sign, if present. Note: rippled also requires a Sponsor to sign when SponsorSignature is present, but
-      // xrpl4j does not yet model sfSponsor/sfSponsorSignature, so that case cannot be checked here.
-      final Set<Address> requiredSignerAccounts = this.rawTransactions().stream()
-        .flatMap(wrapper -> {
-          final Transaction innerTransaction = wrapper.rawTransaction();
-          final Stream.Builder<Address> requiredSigners = Stream.builder();
-          requiredSigners.add(innerTransaction.delegate().orElseGet(innerTransaction::account));
-          if (innerTransaction instanceof LoanSet) {
-            ((LoanSet) innerTransaction).counterparty().ifPresent(requiredSigners::add);
-          }
-          return requiredSigners.build();
-        })
-        .filter(account -> !account.equals(this.account()))
-        .collect(Collectors.toSet());
-
-      // Compute the set of accounts that actually provided signatures
+      final Set<Address> requiredSignerAccounts = this.requiredSigners();
       final Set<Address> actualSignerAccounts = this.batchSigners().stream()
         .map(wrapper -> wrapper.batchSigner().account())
         .collect(Collectors.toSet());
 
-      // Find the first inner-transaction account (excluding the outer account) that has no BatchSigner entry.
+      // Check 4: Find the first required signer that has no BatchSigner entry.
       final Optional<Address> missingSignerAccount = requiredSignerAccounts.stream()
         .filter(account -> !actualSignerAccounts.contains(account))
         .findFirst();
 
-      // Note: we intentionally do NOT check for extra BatchSigners (accounts with no inner transaction).
-      // V1_1 allows co-signers and delegates who sign on behalf of an inner-transaction account without
-      // having their own inner transaction. Whether an extra signer is legitimate requires ledger state
-      // (e.g. SignerList entries), so that check belongs on the server, not here.
       Preconditions.checkArgument(
         !missingSignerAccount.isPresent(),
-        "BatchSigners must contain signatures from all accounts with inner transactions " +
+        "BatchSigners must contain signatures from all accounts required to sign an inner transaction " +
           "(excluding outer signer). Missing BatchSigner for account: %s",
         missingSignerAccount.orElse(null)
+      );
+
+      // Check 5: Find the first BatchSigner entry whose account is not a required signer.
+      final Optional<Address> extraSignerAccount = actualSignerAccounts.stream()
+        .filter(account -> !requiredSignerAccounts.contains(account))
+        .findFirst();
+
+      Preconditions.checkArgument(
+        !extraSignerAccount.isPresent(),
+        "BatchSigners must only contain signatures from accounts required to sign an inner transaction. " +
+          "Found BatchSigner for account that is not a required signer: %s",
+        extraSignerAccount.orElse(null)
       );
     }
 

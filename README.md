@@ -60,6 +60,9 @@ found in the BOM to your `pom.xml`. For example:
 </dependencies>
 ```
 
+See the [`xrpl4j-client` README](./xrpl4j-client/README.md) for details on configuring `XrplClient`, including how
+to supply a pooled HTTP client.
+
 ### Core Objects
 
 This library provides Java objects modeling [XRP Ledger Objects](https://xrpl.org/ledger-data-formats.html),
@@ -263,7 +266,7 @@ mvn clean install -DskipITs -DskipTests
 ### Running integration tests against a private xrpld image
 
 By default the local integration tests start an `xrpld` node via Testcontainers using the public image
-`rippleci/xrpld:develop`. To run them against a private xrpld image, set the `XRPLD_DOCKER_IMAGE` environment variable
+`xrplf/xrpld:develop`. To run them against a private xrpld image, set the `XRPLD_DOCKER_IMAGE` environment variable
 before invoking Maven:
 
 ```

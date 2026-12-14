@@ -31,7 +31,9 @@ import com.google.common.collect.BiMap;
 import com.google.common.collect.ImmutableBiMap.Builder;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.primitives.UnsignedInteger;
+import com.google.common.primitives.UnsignedLong;
 import org.immutables.value.Value;
+import org.immutables.value.Value.Default;
 import org.slf4j.LoggerFactory;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.crypto.signing.Signature;
@@ -74,6 +76,7 @@ public interface Transaction {
       .put(ImmutableNfTokenAcceptOffer.class, TransactionType.NFTOKEN_ACCEPT_OFFER)
       .put(ImmutableNfTokenCancelOffer.class, TransactionType.NFTOKEN_CANCEL_OFFER)
       .put(ImmutableNfTokenCreateOffer.class, TransactionType.NFTOKEN_CREATE_OFFER)
+      .put(ImmutableNfTokenModify.class, TransactionType.NFTOKEN_MODIFY)
       .put(ImmutableOfferCancel.class, TransactionType.OFFER_CANCEL)
       .put(ImmutableOfferCreate.class, TransactionType.OFFER_CREATE)
       .put(ImmutablePayment.class, TransactionType.PAYMENT)
@@ -95,14 +98,6 @@ public interface Transaction {
       .put(ImmutableAmmWithdraw.class, TransactionType.AMM_WITHDRAW)
       .put(ImmutableAmmDelete.class, TransactionType.AMM_DELETE)
       .put(ImmutableClawback.class, TransactionType.CLAWBACK)
-      .put(ImmutableXChainAccountCreateCommit.class, TransactionType.XCHAIN_ACCOUNT_CREATE_COMMIT)
-      .put(ImmutableXChainAddAccountCreateAttestation.class, TransactionType.XCHAIN_ADD_ACCOUNT_CREATE_ATTESTATION)
-      .put(ImmutableXChainAddClaimAttestation.class, TransactionType.XCHAIN_ADD_CLAIM_ATTESTATION)
-      .put(ImmutableXChainClaim.class, TransactionType.XCHAIN_CLAIM)
-      .put(ImmutableXChainCommit.class, TransactionType.XCHAIN_COMMIT)
-      .put(ImmutableXChainCreateBridge.class, TransactionType.XCHAIN_CREATE_BRIDGE)
-      .put(ImmutableXChainCreateClaimId.class, TransactionType.XCHAIN_CREATE_CLAIM_ID)
-      .put(ImmutableXChainModifyBridge.class, TransactionType.XCHAIN_MODIFY_BRIDGE)
       .put(ImmutableDidSet.class, TransactionType.DID_SET)
       .put(ImmutableDidDelete.class, TransactionType.DID_DELETE)
       .put(ImmutableOracleSet.class, TransactionType.ORACLE_SET)
@@ -163,12 +158,19 @@ public interface Transaction {
    *
    * <p>This field is auto-fillable
    *
+   * <p>Defaults to zero when not supplied, so a transaction can be built before its fee is known and priced
+   * afterward (e.g., via {@code FeeUtils.computeFee(FeeParams)}). {@code TransactionSigner.sign()} and
+   * {@code TransactionSigner.sponsorSign()} reject a zero fee, so compute a real one before signing.
+   *
    * @return An {@link XrpCurrencyAmount} representing the transaction cost.
    *
    * @see "https://xrpl.org/transaction-common-fields.html#auto-fillable-fields"
    */
   @JsonProperty("Fee")
-  XrpCurrencyAmount fee();
+  @Default
+  default XrpCurrencyAmount fee() {
+    return XrpCurrencyAmount.of(UnsignedLong.ZERO);
+  }
 
   /**
    * The sequence number of the account submitting the {@link Transaction}. A {@link Transaction} is only valid if the
@@ -220,6 +222,7 @@ public interface Transaction {
    * @return A {@link List} of {@link MemoWrapper}s.
    */
   @JsonProperty("Memos")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<MemoWrapper> memos();
 
   /**
@@ -228,6 +231,7 @@ public interface Transaction {
    * @return A {@link List} of {@link SignerWrapper}s.
    */
   @JsonProperty("Signers")
+  @JsonInclude(JsonInclude.Include.NON_EMPTY)
   List<SignerWrapper> signers();
 
   /**
@@ -268,8 +272,8 @@ public interface Transaction {
   Optional<NetworkId> networkId();
 
   /**
-   * The account that is sponsoring the transaction fee and/or reserve requirements. If specified, the sponsor
-   * will pay the transaction fee and/or cover reserve requirements instead of the transaction sender.
+   * The account that is sponsoring the transaction fee and/or reserve requirements. If specified, the sponsor will pay
+   * the transaction fee and/or cover reserve requirements instead of the transaction sender.
    *
    * <p>This field will be marked {@link com.google.common.annotations.Beta} until the featureSponsorship amendment
    * is enabled on mainnet. Its API is subject to change.</p>
@@ -297,9 +301,9 @@ public interface Transaction {
   Optional<SponsorFlags> sponsorFlags();
 
   /**
-   * Contains the signing information for the sponsor. This field is required if the transaction is sponsored
-   * and the sponsor is not using a pre-funded Sponsorship object. The sponsor can sign with either a single
-   * signature or multi-signature.
+   * Contains the signing information for the sponsor. This field is required if the transaction is sponsored and the
+   * sponsor is not using a pre-funded Sponsorship object. The sponsor can sign with either a single signature or
+   * multi-signature.
    *
    * <p>This field will be marked {@link com.google.common.annotations.Beta} until the featureSponsorship amendment
    * is enabled on mainnet. Its API is subject to change.</p>
@@ -309,6 +313,17 @@ public interface Transaction {
   @Beta
   @JsonProperty("SponsorSignature")
   Optional<SponsorSignature> sponsorSignature();
+
+  /**
+   * The set of {@link TransactionType}s that are pseudo-transactions: emitted by the ledger itself during consensus
+   * and never signed or submitted by an account. xrpld rejects any pseudo-transaction that arrives from a user, so
+   * these types are also never valid as inner transactions of a {@link Batch}.
+   */
+  Set<TransactionType> PSEUDO_TRANSACTION_TYPES = ImmutableSet.of(
+    TransactionType.ENABLE_AMENDMENT,
+    TransactionType.SET_FEE,
+    TransactionType.UNL_MODIFY
+  );
 
   /**
    * The set of {@link TransactionType}s for which reserve sponsorship ({@code spfSponsorReserve}) is allowed, per
@@ -343,12 +358,12 @@ public interface Transaction {
   );
 
   /**
-   * Validates the sponsorship fields ({@link #sponsor()} and {@link #sponsorFlags()}) on this transaction per
-   * XLS-0068. This runs on every concrete {@link Transaction} construction (including JSON deserialization).
+   * Validates the sponsorship fields ({@link #sponsor()} and {@link #sponsorFlags()}) on this transaction per XLS-0068.
+   * This runs on every concrete {@link Transaction} construction (including JSON deserialization).
    *
    * <p>{@link SponsorshipSet} and {@link SponsorshipTransfer} transactions are exempt from this validation
-   * because they use the {@code Sponsor} field differently - to specify the new sponsor in a sponsorship
-   * management operation, not to indicate who is sponsoring this transaction's fee/reserve.</p>
+   * because they use the {@code Sponsor} field differently - to specify the new sponsor in a sponsorship management
+   * operation, not to indicate who is sponsoring this transaction's fee/reserve.</p>
    *
    * <p>Per the spec:</p>
    * <ul>

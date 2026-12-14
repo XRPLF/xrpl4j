@@ -71,6 +71,7 @@ import org.xrpl.xrpl4j.model.client.ledger.LedgerRequestParams;
 import org.xrpl.xrpl4j.model.client.ledger.LedgerResult;
 import org.xrpl.xrpl4j.model.client.path.RipplePathFindRequestParams;
 import org.xrpl.xrpl4j.model.client.path.RipplePathFindResult;
+import org.xrpl.xrpl4j.model.client.transactions.SubmitMultiSignedResult;
 import org.xrpl.xrpl4j.model.client.transactions.SubmitResult;
 import org.xrpl.xrpl4j.model.client.transactions.TransactionRequestParams;
 import org.xrpl.xrpl4j.model.client.transactions.TransactionResult;
@@ -91,7 +92,6 @@ import org.xrpl.xrpl4j.model.transactions.Payment;
 import org.xrpl.xrpl4j.model.transactions.PermissionedDomainSet;
 import org.xrpl.xrpl4j.model.transactions.Transaction;
 import org.xrpl.xrpl4j.model.transactions.TransactionResultCodes;
-import org.xrpl.xrpl4j.model.transactions.TransactionType;
 import org.xrpl.xrpl4j.model.transactions.TrustSet;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 import org.xrpl.xrpl4j.tests.environment.XrplEnvironment;
@@ -134,18 +134,6 @@ public abstract class AbstractIT {
     this.xrplClient = xrplEnvironment.getXrplClient();
     this.signatureService = this.constructSignatureService();
     this.derivedKeySignatureService = this.constructDerivedKeySignatureService();
-  }
-
-  /**
-   * Helper function to print log statements for Integration Tests which is network specific.
-   *
-   * @param transactionType {@link TransactionType} to be logged for the executed transaction.
-   * @param hash            {@link Hash256} to be logged for the executed transaction.
-   */
-  protected void logInfo(TransactionType transactionType, Hash256 hash) {
-    String url = System.getProperty("useTestnet") != null ? "https://testnet.xrpl.org/transactions/" :
-      (System.getProperty("useDevnet") != null ? "https://devnet.xrpl.org/transactions/" : "");
-    logger.info("{} transaction successful: {}{}", transactionType.value(), url, hash);
   }
 
   protected KeyPair createRandomAccountEd25519() {
@@ -249,10 +237,9 @@ public abstract class AbstractIT {
     return this.getValidatedTransaction(signedTransaction.hash(), transactionType);
   }
 
-  //////////////////////
+  // ////////////////////
   // Ledger Helpers
-
-  /// ///////////////////
+  // ////////////////////
 
   protected Finality scanForFinality(
     Hash256 transactionHash,
@@ -316,6 +303,29 @@ public abstract class AbstractIT {
       .ignoreException(RuntimeException.class)
       .await()
       .until(ledgerObjectSupplier::get, is(notNullValue()));
+  }
+
+  /**
+   * Reads a ledger entry, retrying while the server reports an error. Intended for reads that are pinned to a
+   * specific ledger index: a server in a cluster can briefly lag behind the node that reported that ledger as
+   * validated, and will report the ledger as not found until it catches up.
+   *
+   * @param params The {@link LedgerEntryRequestParams} to request.
+   * @param <T>    The type of {@link LedgerObject} that is expected.
+   *
+   * @return A {@link LedgerEntryResult}.
+   */
+  protected <T extends LedgerObject> LedgerEntryResult<T> scanForLedgerEntry(LedgerEntryRequestParams<T> params) {
+    Objects.requireNonNull(params);
+    return this.scanForResult(
+      () -> {
+        try {
+          return xrplClient.ledgerEntry(params);
+        } catch (JsonRpcClientErrorException e) {
+          throw new RuntimeException(e.getMessage(), e);
+        }
+      }
+    );
   }
 
   protected AccountObjectsResult getValidatedAccountObjects(Address classicAddress) {
@@ -521,11 +531,7 @@ public abstract class AbstractIT {
     );
     SubmitResult<TrustSet> trustSetSubmitResult = xrplClient.submit(signedTrustSet);
     assertThat(trustSetSubmitResult.engineResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
-
-    logInfo(
-      trustSetSubmitResult.transactionResult().transaction().transactionType(),
-      trustSetSubmitResult.transactionResult().hash()
-    );
+    logSubmitResult(trustSetSubmitResult);
 
     return scanForResult(
       () -> getValidatedAccountLines(trustlineLimitAmount.issuer(), counterpartyAddress),
@@ -613,6 +619,7 @@ public abstract class AbstractIT {
       );
       SubmitResult<Payment> paymentResult = xrplClient.submit(signedPayment);
       assertThat(paymentResult.transactionResult().hash()).isEqualTo(signedPayment.hash());
+      logSubmitResult(paymentResult);
 
       paymentEngineResult = paymentResult.engineResult();
       if (!paymentResult.engineResult().equals(expectedEngineResult)) {
@@ -629,11 +636,6 @@ public abstract class AbstractIT {
         );
         continue; // <-- Try again, up to the loop guard above.
       }
-
-      logInfo(
-        paymentResult.transactionResult().transaction().transactionType(),
-        paymentResult.transactionResult().hash()
-      );
 
       this.scanForResult(
         () -> getValidatedTransaction(
@@ -662,10 +664,9 @@ public abstract class AbstractIT {
     }
   }
 
-  //////////////////
+  // ////////////////
   // Private Helpers
-
-  /// ///////////////
+  // ////////////////
 
   protected PrivateKeyReference constructPrivateKeyReference(
     final String keyIdentifier, final KeyType keyType
@@ -925,10 +926,7 @@ public abstract class AbstractIT {
     );
     SubmitResult<AccountSet> accountSetResult = xrplClient.submit(signedAccountSet);
     assertThat(accountSetResult.engineResult()).isEqualTo("tesSUCCESS");
-    logger.info(
-      "AccountSet to enable Deposit Authorization successful. https://testnet.xrpl.org/transactions/{}",
-      accountSetResult.transactionResult().hash()
-    );
+    logSubmitResult(accountSetResult);
     return this.scanForResult(
       () -> this.getValidatedAccountInfo(wallet.publicKey().deriveAddress()),
       accountInfo -> accountInfo.accountData().flags().lsfDepositAuth()
@@ -1046,14 +1044,83 @@ public abstract class AbstractIT {
     );
     SubmitResult<AccountSet> setResult = xrplClient.submit(signedAccountSet);
     assertThat(setResult.engineResult()).isEqualTo("tesSUCCESS");
-    logger.info(
-      "AccountSet transaction successful: https://testnet.xrpl.org/transactions/{}",
-      setResult.transactionResult().hash()
-    );
+    logSubmitResult(setResult);
 
     scanForResult(
       () -> getValidatedAccountInfo(issuerKeyPair.publicKey().deriveAddress()),
       info -> info.accountData().flags().lsfDefaultRipple()
     );
+  }
+
+  /**
+   * Logs a {@link SubmitResult}, accounting for the current test environment.
+   *
+   * @param submitResult An instance of {@link SubmitResult}.
+   */
+  protected void logSubmitResult(final SubmitResult<? extends Transaction> submitResult) {
+    this.logSubmitResult(submitResult, "");
+  }
+
+  /**
+   * Logs a {@link SubmitResult}, accounting for the current test environment.
+   *
+   * @param submitResult An instance of {@link SubmitResult}.
+   * @param extraMessage Extra messaging that the test author supplies.
+   */
+  protected void logSubmitResult(final SubmitResult<? extends Transaction> submitResult, final String extraMessage) {
+    final Class<? extends Transaction> transactionClass = submitResult.transactionResult().transaction().getClass();
+    final String hash = submitResult.transactionResult().hash().value();
+    this.logSubmitResultHelper(transactionClass, submitResult.engineResult(), hash, extraMessage);
+  }
+
+  /**
+   * Logs a {@link SubmitResult}, accounting for the current test environment.
+   *
+   * @param submitMultiSignedResult An instance of {@link SubmitMultiSignedResult}.
+   */
+  protected void logSubmitResult(final SubmitMultiSignedResult<? extends Transaction> submitMultiSignedResult) {
+    final Class<? extends Transaction> transactionClass
+      = submitMultiSignedResult.transaction().transaction().getClass();
+    final String hash = submitMultiSignedResult.transaction().hash().value();
+    this.logSubmitResultHelper(transactionClass, submitMultiSignedResult.engineResult(), hash, "");
+  }
+
+  /**
+   * Helper function to properly log a {@link SubmitResult}, accounting for the current test environment.
+   *
+   * @param transactionClass The {@link Class} of the transaction being logged.
+   * @param engineResult     A {@link String} representing the preliminary engine result of the transaction.
+   * @param hash             A {@link String} representing the hash of the transaction.
+   * @param extraMessage     A {@link String} representing an extra message passed by a test author.
+   */
+  private void logSubmitResultHelper(
+    final Class<? extends Transaction> transactionClass,
+    final String engineResult,
+    final String hash,
+    final String extraMessage
+  ) {
+    Objects.requireNonNull(transactionClass);
+    Objects.requireNonNull(hash);
+
+    final String transactionClassSimpleName = transactionClass.getSimpleName().startsWith("Immutable") ?
+      transactionClass.getSimpleName().substring("Immutable".length()) : transactionClass.getSimpleName();
+
+    final String loggingOutput = xrplEnvironment.explorerUrl()
+      .map(explorerUrl -> {
+        final String transactionExplorerUrl = String.format("%s/transactions/%s", explorerUrl, hash);
+        return String.format("%s transaction(engineResult=%s):%s %s",
+          transactionClassSimpleName,
+          engineResult,
+          extraMessage.isEmpty() ? "" : " " + extraMessage,
+          transactionExplorerUrl);
+      })
+      .orElseGet(() -> String.format("%s transaction(engineResult=%s):%s hash=%s",
+        transactionClassSimpleName,
+        engineResult,
+        extraMessage.isEmpty() ? "" : " " + extraMessage,
+        hash
+      ));
+
+    logger.info(loggingOutput);
   }
 }

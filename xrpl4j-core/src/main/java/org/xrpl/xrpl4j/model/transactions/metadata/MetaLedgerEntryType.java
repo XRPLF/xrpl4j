@@ -1,6 +1,7 @@
 package org.xrpl.xrpl4j.model.transactions.metadata;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonValue;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.common.annotations.Beta;
@@ -31,17 +32,6 @@ public interface MetaLedgerEntryType {
   MetaLedgerEntryType NFTOKEN_PAGE = MetaLedgerEntryType.of("NFTokenPage");
   MetaLedgerEntryType AMM = MetaLedgerEntryType.of("AMM");
   MetaLedgerEntryType PERMISSIONED_DOMAIN = MetaLedgerEntryType.of("PermissionedDomain");
-
-  @Beta
-  MetaLedgerEntryType BRIDGE = MetaLedgerEntryType.of("Bridge");
-
-  @Beta
-  MetaLedgerEntryType XCHAIN_OWNED_CREATE_ACCOUNT_CLAIM_ID = MetaLedgerEntryType.of(
-    "XChainOwnedCreateAccountClaimID"
-  );
-
-  @Beta
-  MetaLedgerEntryType XCHAIN_OWNED_CLAIM_ID = MetaLedgerEntryType.of("XChainOwnedClaimID");
 
   @Beta
   MetaLedgerEntryType DID = MetaLedgerEntryType.of("DID");
@@ -116,12 +106,6 @@ public interface MetaLedgerEntryType {
         return MetaNfTokenPageObject.class;
       case "AMM":
         return MetaAmmObject.class;
-      case "Bridge":
-        return MetaBridgeObject.class;
-      case "XChainOwnedClaimID":
-        return MetaXChainOwnedClaimIdObject.class;
-      case "XChainOwnedCreateAccountClaimID":
-        return MetaXChainOwnedCreateAccountClaimIdObject.class;
       case "DID":
         return MetaDidObject.class;
       case "Oracle":
@@ -147,6 +131,13 @@ public interface MetaLedgerEntryType {
     }
   }
 
+  /**
+   * The {@link String} value of this ledger entry type, as it appears in xrpld JSON (e.g., {@code "AccountRoot"}).
+   * Annotated with {@link JsonValue} so that this type serializes as a bare JSON string rather than as an object.
+   *
+   * @return The {@link String} value.
+   */
+  @JsonValue
   String value();
 
 }

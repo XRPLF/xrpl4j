@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.slf4j.LoggerFactory.getLogger;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import okhttp3.HttpUrl;
 import org.slf4j.Logger;
 import org.xrpl.xrpl4j.client.JsonRpcClientErrorException;
 import org.xrpl.xrpl4j.client.XrplClient;
@@ -60,6 +61,17 @@ public class LocalRippledEnvironment implements XrplEnvironment {
   @Override
   public XrplClient getXrplClient() {
     return rippledContainer.getXrplClient();
+  }
+
+  /**
+   * The base URL of the local xrpld node's JSON-RPC endpoint, for tests that need to send a request that
+   * {@link XrplClient} cannot build (for example, a hand-built {@code tx_blob} that deliberately does not match what
+   * the model classes would serialize).
+   *
+   * @return An {@link HttpUrl}.
+   */
+  public HttpUrl getBaseUri() {
+    return rippledContainer.getBaseUri();
   }
 
   @Override
@@ -101,8 +113,9 @@ public class LocalRippledEnvironment implements XrplEnvironment {
     SingleSignedTransaction<Payment> signedPayment = signatureService.sign(sourceKeyPair.privateKey(), payment);
     SubmitResult<Payment> result = getXrplClient().submit(signedPayment);
     assertThat(result.engineResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
-    LOGGER.info("Payment successful: " + rippledContainer.getBaseUri().toString() +
-      result.transactionResult().transaction());
+    LOGGER.info(
+      "Payment successful ({}): {}", rippledContainer.getBaseUri().toString(), result.transactionResult().transaction()
+    );
   }
 
   /**

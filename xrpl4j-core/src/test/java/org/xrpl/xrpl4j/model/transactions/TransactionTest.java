@@ -63,6 +63,7 @@ public class TransactionTest {
       .isEqualTo(TransactionType.NFTOKEN_CANCEL_OFFER);
     assertThat(Transaction.typeMap.get(ImmutableNfTokenCreateOffer.class))
       .isEqualTo(TransactionType.NFTOKEN_CREATE_OFFER);
+    assertThat(Transaction.typeMap.get(ImmutableNfTokenModify.class)).isEqualTo(TransactionType.NFTOKEN_MODIFY);
     assertThat(Transaction.typeMap.get(ImmutableOfferCancel.class)).isEqualTo(TransactionType.OFFER_CANCEL);
     assertThat(Transaction.typeMap.get(ImmutableOfferCreate.class)).isEqualTo(TransactionType.OFFER_CREATE);
     assertThat(Transaction.typeMap.get(ImmutablePayment.class)).isEqualTo(TransactionType.PAYMENT);
@@ -90,20 +91,6 @@ public class TransactionTest {
     assertThat(Transaction.typeMap.get(ImmutableAmmDelete.class)).isEqualTo(TransactionType.AMM_DELETE);
     assertThat(Transaction.typeMap.get(ImmutableAmmClawback.class)).isEqualTo(TransactionType.AMM_CLAWBACK);
     assertThat(Transaction.typeMap.get(ImmutableClawback.class)).isEqualTo(TransactionType.CLAWBACK);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAccountCreateCommit.class))
-      .isEqualTo(TransactionType.XCHAIN_ACCOUNT_CREATE_COMMIT);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAddAccountCreateAttestation.class))
-      .isEqualTo(TransactionType.XCHAIN_ADD_ACCOUNT_CREATE_ATTESTATION);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAddClaimAttestation.class))
-      .isEqualTo(TransactionType.XCHAIN_ADD_CLAIM_ATTESTATION);
-    assertThat(Transaction.typeMap.get(ImmutableXChainClaim.class)).isEqualTo(TransactionType.XCHAIN_CLAIM);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCommit.class)).isEqualTo(TransactionType.XCHAIN_COMMIT);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCreateBridge.class))
-      .isEqualTo(TransactionType.XCHAIN_CREATE_BRIDGE);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCreateClaimId.class))
-      .isEqualTo(TransactionType.XCHAIN_CREATE_CLAIM_ID);
-    assertThat(Transaction.typeMap.get(ImmutableXChainModifyBridge.class))
-      .isEqualTo(TransactionType.XCHAIN_MODIFY_BRIDGE);
     assertThat(Transaction.typeMap.get(ImmutableDidSet.class)).isEqualTo(TransactionType.DID_SET);
     assertThat(Transaction.typeMap.get(ImmutableDidDelete.class)).isEqualTo(TransactionType.DID_DELETE);
     assertThat(Transaction.typeMap.get(ImmutableOracleSet.class)).isEqualTo(TransactionType.ORACLE_SET);
@@ -135,6 +122,17 @@ public class TransactionTest {
       .build();
 
     assertThat(payment.sequence()).isEqualTo(UnsignedInteger.ZERO);
+  }
+
+  @Test
+  void feeDefaultsToZero() {
+    Payment payment = Payment.builder()
+      .account(Address.of("rN7n3otQDd6FczFgLdSqtcsAUxDkw6fzRH"))
+      .destination(Address.of("rfkE1aSy9G8Upk4JssnwBxhEv5p4mn2KTy"))
+      .amount(XrpCurrencyAmount.ofDrops(1000))
+      .build();
+
+    assertThat(payment.fee()).isEqualTo(XrpCurrencyAmount.ofDrops(0));
   }
 
   @Test

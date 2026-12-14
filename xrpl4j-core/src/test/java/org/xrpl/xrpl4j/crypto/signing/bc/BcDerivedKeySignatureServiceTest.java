@@ -37,6 +37,7 @@ import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.addresses.Version;
 import org.xrpl.xrpl4j.crypto.ServerSecret;
 import org.xrpl.xrpl4j.crypto.ServerSecretSupplier;
+import org.xrpl.xrpl4j.crypto.keys.Passphrase;
 import org.xrpl.xrpl4j.crypto.keys.PrivateKeyReference;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.crypto.keys.Seed;
@@ -456,7 +457,7 @@ class BcDerivedKeySignatureServiceTest {
     final PrivateKeyReference privateKeyReference = privateKeyReference("foo", KeyType.ED25519);
 
     final UnsignedClaim unsignedClaim = UnsignedClaim.builder()
-      .channel(Hash256.of(Hashing.sha256().hashBytes("Check this out.".getBytes()).toString()))
+      .channel(Hash256.of(Hashing.sha256().hashBytes("Check this out.".getBytes(StandardCharsets.UTF_8)).toString()))
       .amount(XrpCurrencyAmount.of(UnsignedLong.ONE))
       .build();
 
@@ -492,7 +493,7 @@ class BcDerivedKeySignatureServiceTest {
     final PrivateKeyReference privateKeyReference = privateKeyReference("foo", KeyType.SECP256K1);
 
     final UnsignedClaim unsignedClaim = UnsignedClaim.builder()
-      .channel(Hash256.of(Hashing.sha256().hashBytes("Check this out.".getBytes()).toString()))
+      .channel(Hash256.of(Hashing.sha256().hashBytes("Check this out.".getBytes(StandardCharsets.UTF_8)).toString()))
       .amount(XrpCurrencyAmount.of(UnsignedLong.ONE))
       .build();
 
@@ -586,6 +587,34 @@ class BcDerivedKeySignatureServiceTest {
         );
         assertThat(expectedBase58).isEqualTo("shSZD6BGMy5Pv8RhtvDuVXZGGjt9m");
       });
+  }
+
+  /**
+   * A key identifier must always be encoded as UTF-8 when deriving a seed, whatever the JVM's default charset is.
+   * Otherwise the same identifier and server secret derive different keys on JVMs with different default charsets.
+   */
+  @Test
+  void generateSeedsEncodesNonAsciiIdentifierAsUtf8() {
+    final String identifier = "user_Jos\u00E9"; // <-- "é" is 0xC3A9 in UTF-8, but 0xE9 in ISO-8859-1 and windows-1252.
+
+    final byte[] utf8Passphrase = Hashing.hmacSha512("happy".getBytes(StandardCharsets.UTF_8))
+      .hashBytes(identifier.getBytes(StandardCharsets.UTF_8))
+      .asBytes();
+    final byte[] latin1Passphrase = Hashing.hmacSha512("happy".getBytes(StandardCharsets.UTF_8))
+      .hashBytes(identifier.getBytes(StandardCharsets.ISO_8859_1))
+      .asBytes();
+
+    final Seed edSeed = this.derivedKeySignatureService.generateEd25519XrplSeed(identifier);
+    assertThat(edSeed.decodedSeed().bytes())
+      .isEqualTo(Seed.ed25519SeedFromPassphrase(Passphrase.of(utf8Passphrase)).decodedSeed().bytes())
+      .isNotEqualTo(Seed.ed25519SeedFromPassphrase(Passphrase.of(latin1Passphrase)).decodedSeed().bytes());
+    assertThat(edSeed.decodedSeed().bytes().hexValue()).isEqualTo("E03A2CF10A595DE6433CA12425C0BC9F");
+
+    final Seed ecSeed = this.derivedKeySignatureService.generateSecp256k1Seed(identifier);
+    assertThat(ecSeed.decodedSeed().bytes())
+      .isEqualTo(Seed.secp256k1SeedFromPassphrase(Passphrase.of(utf8Passphrase)).decodedSeed().bytes())
+      .isNotEqualTo(Seed.secp256k1SeedFromPassphrase(Passphrase.of(latin1Passphrase)).decodedSeed().bytes());
+    assertThat(ecSeed.decodedSeed().bytes().hexValue()).isEqualTo("E03A2CF10A595DE6433CA12425C0BC9F");
   }
 
   @Test

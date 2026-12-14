@@ -1002,6 +1002,32 @@ SignatureService<PrivateKey> signatureService = new BcSignatureService(
 Each supplier should return a new signer on every call. A supplier that returns a shared instance restores the old
 behavior, including the retained key.
 
+### 24. `BcDerivedKeySignatureService` always encodes key identifiers as UTF-8
+
+`BcDerivedKeySignatureService` derives each key from the server secret and `PrivateKeyReference.keyIdentifier()`. It
+converted the identifier to bytes with the JVM's default charset, so an identifier containing non-ASCII characters
+derived a different key, and so a different XRPL address, on JVMs with different default charsets. It now always
+encodes the identifier as UTF-8.
+
+Derived keys are unchanged when either of the following is true, which covers most deployments:
+
+- Every key identifier contains only ASCII characters (for example, UUIDs or numeric ids), and the JVM's default
+  charset is ASCII-compatible. Every commonly used default charset is, including UTF-8, ISO-8859-1 and the Windows
+  code pages.
+- The JVM's default charset is UTF-8. This is the default on Linux and macOS, and on every platform since Java 18
+  unless `-Dfile.encoding` overrides it.
+
+Derived keys change for identifiers that contain non-ASCII characters when the JVM's default charset is not UTF-8, for
+example on Windows with Java 17 or earlier. They also change for all identifiers if the default charset is not
+ASCII-compatible, such as an EBCDIC charset.
+
+**Migration:** v7 cannot derive the keys that v6 derived in an affected deployment. Before upgrading such a
+deployment, use v6 on the existing JVM to move funds out of the affected accounts, or to give each account a regular
+key or signer list that does not depend on the affected identifier.
+
+`CurrencyType` in the binary codec also decoded the three bytes of a standard currency code with the default charset,
+and now decodes them as ASCII. This changes nothing on a JVM with an ASCII-compatible default charset.
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.

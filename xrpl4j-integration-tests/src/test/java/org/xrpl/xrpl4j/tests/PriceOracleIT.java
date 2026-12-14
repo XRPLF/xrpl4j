@@ -42,6 +42,7 @@ import org.xrpl.xrpl4j.model.transactions.PriceData;
 import org.xrpl.xrpl4j.model.transactions.PriceDataWrapper;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -89,7 +90,7 @@ public class PriceOracleIT extends AbstractIT {
   }
 
   private static final String xrpl4jCoin =
-    Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+    Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0');
 
   @Test
   void createAndUpdateAndDeleteOracle() throws JsonRpcClientErrorException, JsonProcessingException {
@@ -104,9 +105,9 @@ public class PriceOracleIT extends AbstractIT {
     FeeResult feeResult = xrplClient.fee();
     xrplEnvironment.acceptLedger(); // <-- Progress the ledger to ensure the above tx becomes Validated.
 
-    OracleProvider provider = OracleProvider.of(BaseEncoding.base16().encode("DIA".getBytes()));
-    OracleUri uri = OracleUri.of(BaseEncoding.base16().encode("https://example.com".getBytes()));
-    String assetClass = BaseEncoding.base16().encode("currency".getBytes());
+    OracleProvider provider = OracleProvider.of(BaseEncoding.base16().encode("DIA".getBytes(StandardCharsets.UTF_8)));
+    OracleUri uri = OracleUri.of(BaseEncoding.base16().encode("https://example.com".getBytes(StandardCharsets.UTF_8)));
+    String assetClass = BaseEncoding.base16().encode("currency".getBytes(StandardCharsets.UTF_8));
     PriceDataWrapper priceData1 = PriceDataWrapper.of(
       PriceData.builder()
         .baseAsset("XRP")
@@ -283,9 +284,9 @@ public class PriceOracleIT extends AbstractIT {
     );
 
     FeeResult feeResult = xrplClient.fee();
-    OracleProvider provider = OracleProvider.of(BaseEncoding.base16().encode("DIA".getBytes()));
-    OracleUri uri = OracleUri.of(BaseEncoding.base16().encode("https://example.com".getBytes()));
-    String assetClass = BaseEncoding.base16().encode("currency".getBytes());
+    OracleProvider provider = OracleProvider.of(BaseEncoding.base16().encode("DIA".getBytes(StandardCharsets.UTF_8)));
+    OracleUri uri = OracleUri.of(BaseEncoding.base16().encode("https://example.com".getBytes(StandardCharsets.UTF_8)));
+    String assetClass = BaseEncoding.base16().encode("currency".getBytes(StandardCharsets.UTF_8));
     PriceDataWrapper priceData1 = PriceDataWrapper.of(
       PriceData.builder()
         .baseAsset("XRP")

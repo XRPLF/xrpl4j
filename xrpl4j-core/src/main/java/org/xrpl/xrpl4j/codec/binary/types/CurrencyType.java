@@ -26,6 +26,7 @@ import org.xrpl.xrpl4j.codec.addresses.UnsignedByte;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -98,7 +99,7 @@ public class CurrencyType extends Hash160Type {
    * @return A {@link String}.
    */
   private String rawISO(UnsignedByteArray list) {
-    return new String(list.slice(12, 15).toByteArray());
+    return new String(list.slice(12, 15).toByteArray(), StandardCharsets.US_ASCII);
   }
 
   /**

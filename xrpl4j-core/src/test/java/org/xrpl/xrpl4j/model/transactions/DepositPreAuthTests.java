@@ -28,6 +28,7 @@ import com.google.common.io.BaseEncoding;
 import com.google.common.primitives.UnsignedInteger;
 import org.junit.jupiter.api.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -154,7 +155,7 @@ public class DepositPreAuthTests {
       .mapToObj(i -> CredentialWrapper.builder()
         .credential(Credential.builder()
           .issuer(Address.of("rsUiUMpnrgxQp24dJYZDhmV4bE3aBtQyt"))
-          .credentialType(CredentialType.of(BaseEncoding.base16().encode("A".getBytes())))
+          .credentialType(CredentialType.of(BaseEncoding.base16().encode("A".getBytes(StandardCharsets.UTF_8))))
           .build()).build()
       ).collect(Collectors.toList());
 

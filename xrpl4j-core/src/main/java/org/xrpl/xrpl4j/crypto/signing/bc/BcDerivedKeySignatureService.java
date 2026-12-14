@@ -52,6 +52,7 @@ import org.xrpl.xrpl4j.model.transactions.LoanSet;
 import org.xrpl.xrpl4j.model.transactions.Signer;
 import org.xrpl.xrpl4j.model.transactions.Transaction;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Set;
@@ -261,7 +262,8 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
    * is loaded into memory.
    *
    * @param accountIdentifier A {@link String} that is combined with an in-memory server secret to deterministically
-   *                          generate a seed for entropy.
+   *                          generate a seed for entropy. This value is always encoded as UTF-8, so the same
+   *                          identifier derives the same seed whatever the JVM's default charset is.
    *
    * @return A {@link Seed} that can be used to generate an XRPL public/private key pair.
    *
@@ -283,7 +285,7 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
       passphraseBytes = Hashing.hmacSha512(
           serverSecretBytes // <-- This is equivalent to the `passphraseBytes` in the xrpl.org docs.
         )
-        .hashBytes(accountIdentifier.getBytes())
+        .hashBytes(accountIdentifier.getBytes(StandardCharsets.UTF_8))
         .asBytes();
       return Seed.ed25519SeedFromPassphrase(Passphrase.of(passphraseBytes));
     } finally {
@@ -298,7 +300,8 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
    * is loaded into memory.
    *
    * @param accountIdentifier A {@link String} that is combined with an in-memory server secret to deterministically
-   *                          generate a seed for entropy.
+   *                          generate a seed for entropy. This value is always encoded as UTF-8, so the same
+   *                          identifier derives the same seed whatever the JVM's default charset is.
    *
    * @return A {@link Seed} that can be used to generate an XRPL public/private key pair.
    *
@@ -320,7 +323,7 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
       passphraseBytes = Hashing.hmacSha512(
           serverSecretBytes // <-- This is equivalent to the `passphraseBytes` in the xrpl.org docs.
         )
-        .hashBytes(accountIdentifier.getBytes())
+        .hashBytes(accountIdentifier.getBytes(StandardCharsets.UTF_8))
         .asBytes();
       return Seed.secp256k1SeedFromPassphrase(Passphrase.of(passphraseBytes));
     } finally {

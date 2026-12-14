@@ -67,6 +67,12 @@
       <property name="allowNonPrintableEscapes" value="true"/>
     </module>
     <module name="AvoidStarImport"/>
+    <module name="RegexpSinglelineJava">
+      <property name="format" value="\.getBytes\(\)"/>
+      <property name="ignoreComments" value="true"/>
+      <property name="message"
+                value="String.getBytes() uses the default charset of the JVM. Pass an explicit charset, e.g., StandardCharsets.UTF_8."/>
+    </module>
     <module name="OneTopLevelClass"/>
     <module name="NoLineWrap"/>
     <module name="EmptyBlock">

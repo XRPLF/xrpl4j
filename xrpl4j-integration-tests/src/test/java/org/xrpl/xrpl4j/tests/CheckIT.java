@@ -45,6 +45,7 @@ import org.xrpl.xrpl4j.model.transactions.CheckCreate;
 import org.xrpl.xrpl4j.model.transactions.Hash256;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
+import java.nio.charset.StandardCharsets;
 import java.util.function.Predicate;
 
 /**
@@ -68,7 +69,9 @@ public class CheckIT extends AbstractIT {
 
     //////////////////////
     // Create a Check with an InvoiceID for easy identification
-    Hash256 invoiceId = Hash256.of(Hashing.sha256().hashBytes("Check this out.".getBytes()).toString());
+    Hash256 invoiceId = Hash256.of(
+      Hashing.sha256().hashBytes("Check this out.".getBytes(StandardCharsets.UTF_8)).toString()
+    );
     CheckCreate checkCreate = CheckCreate.builder()
       .account(sourceKeyPair.publicKey().deriveAddress())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee())
@@ -156,7 +159,9 @@ public class CheckIT extends AbstractIT {
       () -> this.getValidatedAccountInfo(sourceKeyPair.publicKey().deriveAddress())
     );
 
-    Hash256 invoiceId = Hash256.of(Hashing.sha256().hashBytes("Check this out.".getBytes()).toString());
+    Hash256 invoiceId = Hash256.of(
+      Hashing.sha256().hashBytes("Check this out.".getBytes(StandardCharsets.UTF_8)).toString()
+    );
     CheckCreate checkCreate = CheckCreate.builder()
       .account(sourceKeyPair.publicKey().deriveAddress())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee())
@@ -228,7 +233,9 @@ public class CheckIT extends AbstractIT {
       () -> this.getValidatedAccountInfo(sourceKeyPair.publicKey().deriveAddress())
     );
 
-    Hash256 invoiceId = Hash256.of(Hashing.sha256().hashBytes("Check this out.".getBytes()).toString());
+    Hash256 invoiceId = Hash256.of(
+      Hashing.sha256().hashBytes("Check this out.".getBytes(StandardCharsets.UTF_8)).toString()
+    );
     CheckCreate checkCreate = CheckCreate.builder()
       .account(sourceKeyPair.publicKey().deriveAddress())
       .fee(FeeUtils.computeNetworkFees(feeResult).recommendedFee())

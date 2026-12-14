@@ -48,6 +48,16 @@ class CurrencyTypeTest {
   }
 
   @Test
+  void decodeIso3WithNonAsciiBytes() {
+    // Bytes above 0x7F are never part of a 3-character currency code, whatever the JVM's default charset is. For
+    // example, 0xC9 is "\u00C9" in ISO-8859-1, and 0xC3A9 followed by an ASCII byte is a 2-character UTF-8 String.
+    String latin1Code = "000000000000000000000000C9C9C90000000000";
+    assertThat(codec.fromHex(latin1Code).toJson().asText()).isEqualTo(latin1Code);
+    String utf8Code = "000000000000000000000000C3A9410000000000";
+    assertThat(codec.fromHex(utf8Code).toJson().asText()).isEqualTo(utf8Code);
+  }
+
+  @Test
   void decodeCustom() {
     String customCode = Strings.repeat("11", 20);
     assertThat(codec.fromHex(customCode).toJson().asText()).isEqualTo(customCode);

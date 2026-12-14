@@ -859,10 +859,11 @@ This changes two behaviors of `XrplBinaryCodec` and of anything built on it, suc
   Previously it threw `IllegalArgumentException` with the message `Unsupported Currency representation: $$$`.
   3-character codes containing any other character (for example a space, `.`, `-`, `~`, or a non-ASCII character)
   are still rejected.
-- **Decoding:** a currency whose three code bytes are all in the allowed set now decodes to the 3-character code.
-  Previously a code containing a symbol decoded to 40 characters of hex. For example,
-  `0000000000000000000000002424240000000000` decoded to itself in v6 and decodes to `$$$` in v7. This matches the
-  currency code that xrpld reports for the same bytes.
+- **Decoding:** a 20-byte currency whose three code bytes (offsets 12–14) are all in the allowed set, and whose other
+  17 bytes are all zero, now decodes to the 3-character code. Previously a code containing a symbol decoded to 40
+  characters of hex. For example, `0000000000000000000000002424240000000000` decoded to itself in v6 and decodes to
+  `$$$` in v7. This matches the currency code that xrpld reports for the same bytes. A currency with a nonzero byte
+  anywhere else, such as `2400000000000000000000002424240000000000`, still decodes to hex, as it did in v6.
 
 `XRP` is unchanged: the code `XRP` encodes to the all-zero native currency, and a non-native currency whose code
 bytes spell `XRP` still decodes to hex.
@@ -870,7 +871,9 @@ bytes spell `XRP` still decodes to hex.
 **Migration:**
 
 No change is needed to encode currency codes. Code that decodes binary and compares a currency against the
-40-character hex form of a symbol code should compare against the 3-character code instead:
+40-character hex form of a symbol code (three allowed code bytes at offsets 12–14, every other byte zero) should
+compare against the 3-character code instead. Comparisons against any other hex currency are unaffected, because those
+currencies still decode to hex:
 
 ```java
 String json = XrplBinaryCodec.getInstance().decode(hex);

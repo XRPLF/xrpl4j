@@ -48,6 +48,8 @@ Version 7.0.0 introduces several breaking changes:
     throwing, and accepts only the canonical DER encoding of a signature.
 19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
     whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
+20. **XChainBridge support removed** — the XChain transactions, ledger objects, flags, wrappers and attestation
+    signing methods are gone, because xrpld removed the `XChainBridge` amendment.
 
 ## Breaking Changes
 
@@ -845,11 +847,42 @@ ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
 ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
 ```
 
+### 20. XChainBridge support removed
+
+xrpld removed the `XChainBridge` amendment ([XRPLF/rippled#8255](https://github.com/XRPLF/rippled/pull/8255)). It was
+never enabled on Mainnet, Testnet or Devnet. Most XChain types in xrpl4j were marked `@Beta`, but
+`XChainModifyBridgeFlags`, the codec's `XChainBridgeType`, and the `XChainClaimId` and `XChainCount` Jackson serializers
+were not. The following are removed:
+
+- Transactions `XChainAccountCreateCommit`, `XChainAddAccountCreateAttestation`, `XChainAddClaimAttestation`,
+  `XChainClaim`, `XChainCommit`, `XChainCreateBridge`, `XChainCreateClaimId` and `XChainModifyBridge`, their
+  `TransactionType` constants, and `XChainModifyBridgeFlags`.
+- Ledger objects `BridgeObject`, `XChainOwnedClaimIdObject` and `XChainOwnedCreateAccountClaimIdObject`, their
+  `LedgerEntryType` and `MetaLedgerEntryType` constants, and their `Meta*` counterparts.
+- In `model.ledger`: `Attestation`, `AttestationClaim` and `AttestationCreateAccount`; and `XChainClaimAttestation`,
+  `XChainClaimProofSig`, `XChainCreateAccountAttestation` and `XChainCreateAccountProofSig` with their `Meta*`
+  counterparts.
+- `XChainBridge`, `XChainClaimId` and `XChainCount` in `model.transactions`, and the `XChainClaimIdSerializer`,
+  `XChainClaimIdDeserializer`, `XChainCountSerializer` and `XChainCountDeserializer` Jackson modules.
+- The codec's `XChainBridge` JSON type and `XChainBridgeType`.
+- `LedgerEntryRequestParams.bridge(...)`, `bridgeAccount()` and `bridge()`.
+- `TransactionSigner.sign(P, Attestation)` and `SignatureUtils.toSignableBytes(Attestation)`.
+
+Two behaviours change:
+
+- `LedgerEntryType.forValue()` throws `IllegalArgumentException` for `"Bridge"`, `"XChainOwnedClaimID"` and
+  `"XChainOwnedCreateAccountClaimID"`.
+- These ledger entries now deserialize as `UnknownLedgerObject` from `account_objects` and `ledger_entry`.
+
+**Migration:** delete code that uses these types. A custom `TransactionSigner` or `SignatureService` implementation must
+also delete its `sign(P, Attestation)` override, since the interface no longer declares it.
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.
 - The `Issue.XRP` constant is still available and works the same way.
-- All `TransactionSigner` method signatures are unchanged. The outer-transaction signing methods (`sign()`,
+- All `TransactionSigner` method signatures are unchanged except the removed `sign(P, Attestation)` (see
+  [XChainBridge support removed](#20-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,
   `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and `counterpartyMultiSign()`) now
   reject a transaction with a zero `fee()`; see [Transaction Fee Model](#3-transaction-fee-model) above.
 

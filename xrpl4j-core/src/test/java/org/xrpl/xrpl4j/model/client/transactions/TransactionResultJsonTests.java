@@ -20,9 +20,11 @@ package org.xrpl.xrpl4j.model.client.transactions;
  * =========================LICENSE_END==================================
  */
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.json.JSONException;
@@ -265,5 +267,46 @@ public class TransactionResultJsonTests extends AbstractJsonTest {
       objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
     );
     assertThat(deserialized).isEqualTo(paymentResult);
+  }
+
+  @Test
+  public void testTransactionResultJsonWithMissingHash() {
+    assertThatThrownBy(() -> objectMapper.readValue(
+      paymentResultJson(""),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'hash'.");
+  }
+
+  @Test
+  public void testTransactionResultJsonWithNullHash() {
+    assertThatThrownBy(() -> objectMapper.readValue(
+      paymentResultJson("\"hash\": null,"),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'hash'.");
+  }
+
+  /**
+   * Builds the JSON for an otherwise valid Payment {@link TransactionResult}.
+   *
+   * @param hashField The JSON for the {@code hash} field including a trailing comma, or an empty string to omit it.
+   *
+   * @return A JSON {@link String}.
+   */
+  private static String paymentResultJson(final String hashField) {
+    return "{" +
+      "\"Account\": \"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"," +
+      "\"Amount\": \"1000000000\"," +
+      "\"Destination\": \"r3ubyDp4gPGKH5bJx9KMmzpTSTW7EtRixS\"," +
+      "\"Fee\": \"12\"," +
+      "\"Flags\": 2147483648," +
+      "\"Sequence\": 2062126," +
+      "\"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
+      hashField +
+      "\"TransactionType\": \"Payment\"" +
+      "}";
   }
 }

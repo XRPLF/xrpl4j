@@ -63,7 +63,9 @@ public class AccountTransactionsRequestParamsDeserializer extends StdDeserialize
     JsonNode node = objectMapper.readTree(jsonParser);
 
     AccountTransactionsRequestParams params = ImmutableAccountTransactionsRequestParams.builder()
-      .account(Address.of(node.get("account").asText()))
+      .account(Address.of(
+        RequiredFields.require(jsonParser, node, "account", AccountTransactionsRequestParams.class).asText()
+      ))
       .ledgerIndexMinimum(
         node.has("ledger_index_min") ?
           LedgerIndexBound.of(node.get("ledger_index_min").asLong()) :
@@ -74,7 +76,8 @@ public class AccountTransactionsRequestParamsDeserializer extends StdDeserialize
           LedgerIndexBound.of(node.get("ledger_index_max").asLong()) :
           null
       )
-      .forward(node.get("forward").asBoolean())
+      // forward is optional in an account_tx request and defaults to false.
+      .forward(node.path("forward").asBoolean())
       .limit(
         Optional.ofNullable(node.get("limit"))
           .map(JsonNode::asLong)

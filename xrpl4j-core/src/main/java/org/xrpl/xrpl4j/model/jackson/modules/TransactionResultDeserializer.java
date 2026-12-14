@@ -69,7 +69,9 @@ public class TransactionResultDeserializer<T extends Transaction> extends StdDes
     LedgerIndex ledgerIndex = objectNode.has("ledger_index") ?
         LedgerIndex.of(UnsignedInteger.valueOf(objectNode.get("ledger_index").asInt())) :
         null;
-    Hash256 hash = Hash256.of(objectNode.get("hash").asText());
+    Hash256 hash = Hash256.of(
+      RequiredFields.require(jsonParser, objectNode, "hash", TransactionResult.class).asText()
+    );
     String status = objectNode.has("status") ? objectNode.get("status").asText() : null;
     boolean validated = objectNode.has("validated") && objectNode.get("validated").asBoolean();
     Optional<TransactionMetadata> metadata = getTransactionMetadata(objectMapper, objectNode);

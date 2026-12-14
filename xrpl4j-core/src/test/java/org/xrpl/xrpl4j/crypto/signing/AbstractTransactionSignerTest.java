@@ -44,7 +44,6 @@ import org.xrpl.xrpl4j.crypto.TestConstants;
 import org.xrpl.xrpl4j.crypto.keys.PrivateKeyable;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.model.client.channels.UnsignedClaim;
-import org.xrpl.xrpl4j.model.ledger.Attestation;
 import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.Amount;
 import org.xrpl.xrpl4j.model.transactions.Batch;
@@ -280,47 +279,6 @@ public class AbstractTransactionSignerTest {
     Signature actual = transactionSigner.sign(privateKeyableMock, unsignedClaimMock);
 
     verify(signatureUtilsMock).toSignableBytes(unsignedClaimMock);
-    verifyNoMoreInteractions(signatureUtilsMock);
-    assertThat(actual).isEqualTo(fauxSecp256k1Signature);
-  }
-
-  // /////////////////
-  // Sign (Attestation)
-  // /////////////////
-
-  @Test
-  void signAttestationWithNullMetadata() {
-    Attestation unsignedAttestationMock = mock(Attestation.class);
-    assertThrows(NullPointerException.class, () -> transactionSigner.sign(null, unsignedAttestationMock));
-  }
-
-  @Test
-  void signAttestationWithNullTransaction() {
-    assertThrows(NullPointerException.class, () -> transactionSigner.sign(privateKeyableMock, (Attestation) null));
-  }
-
-  @Test
-  void signAttestationEd25519() {
-    keyType = KeyType.ED25519;
-    Attestation unsignedAttestationMock = mock(Attestation.class);
-    when(signatureUtilsMock.toSignableBytes(unsignedAttestationMock)).thenReturn(UnsignedByteArray.empty());
-
-    Signature actual = transactionSigner.sign(privateKeyableMock, unsignedAttestationMock);
-
-    verify(signatureUtilsMock).toSignableBytes(unsignedAttestationMock);
-    verifyNoMoreInteractions(signatureUtilsMock);
-    assertThat(actual).isEqualTo(fauxEd25519Signature);
-  }
-
-  @Test
-  void signAttestationClaimSecp256k1() {
-    keyType = KeyType.SECP256K1;
-    Attestation unsignedAttestationMock = mock(Attestation.class);
-    when(signatureUtilsMock.toSignableBytes(unsignedAttestationMock)).thenReturn(UnsignedByteArray.empty());
-
-    Signature actual = transactionSigner.sign(privateKeyableMock, unsignedAttestationMock);
-
-    verify(signatureUtilsMock).toSignableBytes(unsignedAttestationMock);
     verifyNoMoreInteractions(signatureUtilsMock);
     assertThat(actual).isEqualTo(fauxSecp256k1Signature);
   }

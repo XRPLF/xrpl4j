@@ -45,6 +45,7 @@ import org.xrpl.xrpl4j.model.jackson.ObjectMapperFactory;
 
 import java.math.BigInteger;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * <p>A {@link SignatureService} that uses BouncyCastle internally to sign with an in-memory instance of
@@ -60,8 +61,8 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
 
   private static final Logger logger = LoggerFactory.getLogger(BcSignatureService.class);
 
-  private final Ed25519Signer ed25519Signer;
-  private final ECDSASigner ecdsaSigner;
+  private final Supplier<Ed25519Signer> ed25519SignerSupplier;
+  private final Supplier<ECDSASigner> ecdsaSignerSupplier;
 
   /**
    * Required-args Constructor for use in development mode.
@@ -69,26 +70,30 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
   public BcSignatureService() {
     this(
       new SignatureUtils(ObjectMapperFactory.create(), XrplBinaryCodec.getInstance()),
-      new Ed25519Signer(),
-      new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+      Ed25519Signer::new,
+      () -> new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
     );
   }
 
   /**
    * Required-args Constructor.
    *
-   * @param signatureUtils An {@link SignatureUtils}.
-   * @param ed25519Signer  An {@link Ed25519Signer}.
-   * @param ecdsaSigner    An {@link ECDSASigner}.
+   * @param signatureUtils        An {@link SignatureUtils}.
+   * @param ed25519SignerSupplier A {@link Supplier} that is invoked once per sign or verify operation. It should
+   *                              return a new {@link Ed25519Signer} each time, because a signer holds a reference to
+   *                              the last key it was initialized with.
+   * @param ecdsaSignerSupplier   A {@link Supplier} that is invoked once per sign or verify operation. It should
+   *                              return a new {@link ECDSASigner} each time, because a signer holds a reference to
+   *                              the last key it was initialized with.
    */
   public BcSignatureService(
     final SignatureUtils signatureUtils,
-    final Ed25519Signer ed25519Signer,
-    final ECDSASigner ecdsaSigner
+    final Supplier<Ed25519Signer> ed25519SignerSupplier,
+    final Supplier<ECDSASigner> ecdsaSignerSupplier
   ) {
     super(signatureUtils);
-    this.ed25519Signer = Objects.requireNonNull(ed25519Signer);
-    this.ecdsaSigner = Objects.requireNonNull(ecdsaSigner);
+    this.ed25519SignerSupplier = Objects.requireNonNull(ed25519SignerSupplier);
+    this.ecdsaSignerSupplier = Objects.requireNonNull(ecdsaSignerSupplier);
   }
 
   @Override
@@ -98,6 +103,9 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
     Objects.requireNonNull(privateKey);
     Objects.requireNonNull(signableTransactionBytes);
 
+    // Obtain a signer for this operation only: BouncyCastle signers hold a reference to the key they were initialized
+    // with, so a signer that outlives this call would keep the private key reachable.
+    final Ed25519Signer ed25519Signer = ed25519SignerSupplier.get();
     final Ed25519PrivateKeyParameters privateKeyParameters = BcKeyUtils.toEd25519PrivateKeyParams(privateKey);
 
     final byte[] signableBytes = signableTransactionBytes.toByteArray();
@@ -111,8 +119,8 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
       .value(sigBytes)
       .build();
 
-    // Note: Ed25519PrivateKeyParameters does not provide a destroy function, but it will be eligible for cleanup (in
-    // the next GC) once this function exits.
+    // Note: Ed25519PrivateKeyParameters does not provide a destroy function, so its copy of the key cannot be zeroed.
+    // It becomes eligible for GC once this function exits, provided the signer above is not retained.
   }
 
   @SuppressWarnings("checkstyle:LocalVariableName")
@@ -125,6 +133,8 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
 
     final ECPrivateKeyParameters ecPrivateKeyParams = BcKeyUtils.toEcPrivateKeyParams(privateKey);
 
+    // See the note in `edDsaSign` for why the signer is obtained per operation.
+    final ECDSASigner ecdsaSigner = ecdsaSignerSupplier.get();
     ecdsaSigner.init(true, ecPrivateKeyParams);
     final BigInteger[] signatures = ecdsaSigner.generateSignature(messageHash.toByteArray());
     final BigInteger r = signatures[0];
@@ -155,6 +165,7 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
 
     final Ed25519PublicKeyParameters bcPublicKey = BcKeyUtils.toEd25519PublicKeyParameters(publicKey);
 
+    final Ed25519Signer ed25519Signer = ed25519SignerSupplier.get();
     ed25519Signer.reset();
     ed25519Signer.init(false, bcPublicKey);
     ed25519Signer.update(transactionBytes.toByteArray(), 0, transactionBytes.length());
@@ -189,6 +200,7 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
       return false;
     }
 
+    final ECDSASigner ecdsaSigner = ecdsaSignerSupplier.get();
     ecdsaSigner.init(false, bcPublicKey);
     return ecdsaSigner.verifySignature(messageHash.toByteArray(), sig.r(), sig.s());
   }

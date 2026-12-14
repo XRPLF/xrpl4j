@@ -617,6 +617,54 @@ class BcDerivedKeySignatureServiceTest {
     assertThat(ecSeed.decodedSeed().bytes().hexValue()).isEqualTo("E03A2CF10A595DE6433CA12425C0BC9F");
   }
 
+  /**
+   * A deployment that derived keys using a non-UTF-8 default charset can keep deriving the same keys by supplying
+   * that charset.
+   */
+  @Test
+  void generateSeedsWithSuppliedCharset() {
+    final String identifier = "user_Jos\u00E9"; // <-- "é" is 0xC3A9 in UTF-8, but 0xE9 in ISO-8859-1 and windows-1252.
+    final BcDerivedKeySignatureService latin1Service = new BcDerivedKeySignatureService(
+      () -> ServerSecret.of("happy".getBytes(StandardCharsets.UTF_8)),
+      CaffeineSpec.parse("maximumSize=10000,expireAfterWrite=30s"),
+      StandardCharsets.ISO_8859_1
+    );
+
+    final byte[] latin1Passphrase = Hashing.hmacSha512("happy".getBytes(StandardCharsets.UTF_8))
+      .hashBytes(identifier.getBytes(StandardCharsets.ISO_8859_1))
+      .asBytes();
+
+    final Seed edSeed = latin1Service.generateEd25519XrplSeed(identifier);
+    assertThat(edSeed.decodedSeed().bytes())
+      .isEqualTo(Seed.ed25519SeedFromPassphrase(Passphrase.of(latin1Passphrase)).decodedSeed().bytes())
+      .isNotEqualTo(this.derivedKeySignatureService.generateEd25519XrplSeed(identifier).decodedSeed().bytes());
+    assertThat(edSeed.decodedSeed().bytes().hexValue()).isEqualTo("F1106C0CF60F5362F7DD04F5B2C57327");
+
+    final Seed ecSeed = latin1Service.generateSecp256k1Seed(identifier);
+    assertThat(ecSeed.decodedSeed().bytes())
+      .isEqualTo(Seed.secp256k1SeedFromPassphrase(Passphrase.of(latin1Passphrase)).decodedSeed().bytes())
+      .isNotEqualTo(this.derivedKeySignatureService.generateSecp256k1Seed(identifier).decodedSeed().bytes());
+
+    // ASCII-only identifiers derive the same keys under either charset.
+    final PrivateKeyReference asciiReference = privateKeyReference("foo", KeyType.ED25519);
+    assertThat(latin1Service.derivePublicKey(asciiReference))
+      .isEqualTo(this.derivedKeySignatureService.derivePublicKey(asciiReference));
+
+    // Non-ASCII identifiers do not.
+    final PrivateKeyReference nonAsciiReference = privateKeyReference(identifier, KeyType.ED25519);
+    assertThat(latin1Service.derivePublicKey(nonAsciiReference))
+      .isNotEqualTo(this.derivedKeySignatureService.derivePublicKey(nonAsciiReference));
+  }
+
+  @Test
+  void constructorWithNullCharset() {
+    assertThrows(NullPointerException.class, () -> new BcDerivedKeySignatureService(
+      () -> ServerSecret.of(new byte[32]),
+      CaffeineSpec.parse("maximumSize=10000,expireAfterWrite=30s"),
+      null
+    ));
+  }
+
   @Test
   void signInnerEd() {
     final PrivateKeyReference privateKeyReference = privateKeyReference("foo", KeyType.ED25519);

@@ -31,10 +31,6 @@ class MetaLedgerEntryTypeTest extends AbstractJsonTest {
     assertThat(MetaLedgerEntryType.TICKET.value()).isEqualTo("Ticket");
     assertThat(MetaLedgerEntryType.NFTOKEN_PAGE.value()).isEqualTo("NFTokenPage");
     assertThat(MetaLedgerEntryType.AMM.value()).isEqualTo("AMM");
-    assertThat(MetaLedgerEntryType.BRIDGE.value()).isEqualTo("Bridge");
-    assertThat(MetaLedgerEntryType.XCHAIN_OWNED_CREATE_ACCOUNT_CLAIM_ID.value())
-      .isEqualTo("XChainOwnedCreateAccountClaimID");
-    assertThat(MetaLedgerEntryType.XCHAIN_OWNED_CLAIM_ID.value()).isEqualTo("XChainOwnedClaimID");
     assertThat(MetaLedgerEntryType.DID.value()).isEqualTo("DID");
     assertThat(MetaLedgerEntryType.ORACLE.value()).isEqualTo("Oracle");
     assertThat(MetaLedgerEntryType.MP_TOKEN.value()).isEqualTo("MPToken");
@@ -63,12 +59,6 @@ class MetaLedgerEntryTypeTest extends AbstractJsonTest {
     assertThat(MetaLedgerEntryType.TICKET.ledgerObjectType()).isEqualTo(MetaTicketObject.class);
     assertThat(MetaLedgerEntryType.NFTOKEN_PAGE.ledgerObjectType()).isEqualTo(MetaNfTokenPageObject.class);
     assertThat(MetaLedgerEntryType.AMM.ledgerObjectType()).isEqualTo(MetaAmmObject.class);
-    assertThat(MetaLedgerEntryType.BRIDGE.ledgerObjectType()).isEqualTo(MetaBridgeObject.class);
-    assertThat(MetaLedgerEntryType.XCHAIN_OWNED_CREATE_ACCOUNT_CLAIM_ID.ledgerObjectType())
-      .isEqualTo(MetaXChainOwnedCreateAccountClaimIdObject.class);
-    assertThat(MetaLedgerEntryType.XCHAIN_OWNED_CLAIM_ID.ledgerObjectType()).isEqualTo(
-      MetaXChainOwnedClaimIdObject.class
-    );
     assertThat(MetaLedgerEntryType.DID.ledgerObjectType()).isEqualTo(MetaDidObject.class);
     assertThat(MetaLedgerEntryType.ORACLE.ledgerObjectType()).isEqualTo(MetaOracleObject.class);
     assertThat(MetaLedgerEntryType.MP_TOKEN.ledgerObjectType()).isEqualTo(MetaMpTokenObject.class);

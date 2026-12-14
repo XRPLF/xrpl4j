@@ -109,16 +109,26 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
     ));
 
     final UnsignedByte prefixByte = value.get(0); // <-- relies upon the above length check.
+    final KeyType keyType;
     if (ED2559_PREFIX.equals(prefixByte)) {
-      return new PrivateKey(value.slice(1, 33), KeyType.ED25519);
+      keyType = KeyType.ED25519;
     } else if (SECP256K1_PREFIX.equals(prefixByte)) {
-      return new PrivateKey(value.slice(1, 33), KeyType.SECP256K1);
+      keyType = KeyType.SECP256K1;
     } else {
       throw new IllegalArgumentException(String.format(
         "PrivateKey construction requires 32 natural bytes plug a one-byte prefix value of either `0xED` for ed25519 " +
           "private keys or `0x00` for secp256k1 private keys. Input byte length was %s bytes with a prefixByte value " +
           "of `0x%s`", value.length(), prefixByte.hexValue())
       );
+    }
+
+    // `slice` returns a copy of the key bytes, and the constructor copies them again. Nothing else can reach this
+    // intermediate copy, so zero it here whether the key was accepted or rejected.
+    final UnsignedByteArray naturalBytes = value.slice(1, 33);
+    try {
+      return new PrivateKey(naturalBytes, keyType);
+    } finally {
+      naturalBytes.destroy();
     }
   }
 
@@ -250,19 +260,29 @@ public class PrivateKey implements PrivateKeyable, javax.security.auth.Destroyab
     if (value.length() == 0) {
       return UnsignedByteArray.empty();
     } else {
+      final UnsignedByte prefix;
       switch (keyType) {
         case ED25519: {
-          return UnsignedByteArray.of(ED2559_PREFIX)
-            .append(this.naturalBytes()); // <-- Forward to this function to guarantee copied bytes
+          prefix = ED2559_PREFIX;
+          break;
         }
         case SECP256K1: {
-          return UnsignedByteArray.of(SECP256K1_PREFIX)
-            .append(this.naturalBytes()); // <-- Forward to this function to guarantee copied bytes
+          prefix = SECP256K1_PREFIX;
+          break;
         }
         default: {
           // This should never happen; if it does, there's a bug in this implementation
           throw new IllegalStateException(String.format("Invalid keyType=%s", keyType));
         }
+      }
+
+      // `append` copies the bytes it is given, so the copy returned by `naturalBytes()` is only an intermediate.
+      // Nothing else can reach it, so zero it once the result has been built.
+      final UnsignedByteArray naturalBytes = this.naturalBytes();
+      try {
+        return UnsignedByteArray.of(prefix).append(naturalBytes);
+      } finally {
+        naturalBytes.destroy();
       }
     }
   }

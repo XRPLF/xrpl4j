@@ -82,8 +82,8 @@ and flag values against it, not the XLS draft (drafts lag rippled).
 ## Signing
 - Each payload type maps to a DIFFERENT encoder in SignatureUtils — never unify: Transaction →
   `encodeForSigning`/`encodeForMultiSigning`; UnsignedClaim → `encodeForSigningClaim`;
-  Attestation → plain `encode` (intentional); Batch inner → `encodeForBatchInner*`; LoanSet
-  counterparty → `encodeForMultiSigningWithSigningPubKey` (keeps the pubkey).
+  Batch inner → `encodeForBatchInner*`; LoanSet counterparty →
+  `encodeForMultiSigningWithSigningPubKey` (keeps the pubkey).
 - Multisign: signers sort by NUMERIC decoded AccountID (deliberately duplicated across sites —
   don't unify or use string compare). The per-signer suffix derives from the signer's
   SIGNING-key address, never `Account`/`Signer.account()`. An empty `SigningPubKey` is the multisig

@@ -70,6 +70,24 @@ class AmountTypeTest extends BaseSerializerTypeTest {
   }
 
   @Test
+  void decodeIouAmountWithExponentBelowRangeThrows() {
+    // A mantissa of 1 with the lowest encodable exponent, i.e. 1e-97.
+    String hex = "C000000000000001" + Strings.repeat("00", 40);
+    assertThatThrownBy(() -> codec.fromHex(hex).toJson())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal precision out of range");
+  }
+
+  @Test
+  void decodeIouAmountWithSeventeenDigitMantissaThrows() {
+    // The largest 54-bit mantissa (18014398509481983, 17 digits) with an exponent of 0.
+    String hex = "D87FFFFFFFFFFFFF" + Strings.repeat("00", 40);
+    assertThatThrownBy(() -> codec.fromHex(hex).toJson())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal precision out of range");
+  }
+
+  @Test
   void encodeXrpAmount() {
     // Positive
     assertThat(codec.fromJson("100").toHex()).isEqualTo("4000000000000064");

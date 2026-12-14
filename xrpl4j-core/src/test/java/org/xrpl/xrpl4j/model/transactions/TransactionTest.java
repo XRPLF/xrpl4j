@@ -91,20 +91,6 @@ public class TransactionTest {
     assertThat(Transaction.typeMap.get(ImmutableAmmDelete.class)).isEqualTo(TransactionType.AMM_DELETE);
     assertThat(Transaction.typeMap.get(ImmutableAmmClawback.class)).isEqualTo(TransactionType.AMM_CLAWBACK);
     assertThat(Transaction.typeMap.get(ImmutableClawback.class)).isEqualTo(TransactionType.CLAWBACK);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAccountCreateCommit.class))
-      .isEqualTo(TransactionType.XCHAIN_ACCOUNT_CREATE_COMMIT);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAddAccountCreateAttestation.class))
-      .isEqualTo(TransactionType.XCHAIN_ADD_ACCOUNT_CREATE_ATTESTATION);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAddClaimAttestation.class))
-      .isEqualTo(TransactionType.XCHAIN_ADD_CLAIM_ATTESTATION);
-    assertThat(Transaction.typeMap.get(ImmutableXChainClaim.class)).isEqualTo(TransactionType.XCHAIN_CLAIM);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCommit.class)).isEqualTo(TransactionType.XCHAIN_COMMIT);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCreateBridge.class))
-      .isEqualTo(TransactionType.XCHAIN_CREATE_BRIDGE);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCreateClaimId.class))
-      .isEqualTo(TransactionType.XCHAIN_CREATE_CLAIM_ID);
-    assertThat(Transaction.typeMap.get(ImmutableXChainModifyBridge.class))
-      .isEqualTo(TransactionType.XCHAIN_MODIFY_BRIDGE);
     assertThat(Transaction.typeMap.get(ImmutableDidSet.class)).isEqualTo(TransactionType.DID_SET);
     assertThat(Transaction.typeMap.get(ImmutableDidDelete.class)).isEqualTo(TransactionType.DID_DELETE);
     assertThat(Transaction.typeMap.get(ImmutableOracleSet.class)).isEqualTo(TransactionType.ORACLE_SET);

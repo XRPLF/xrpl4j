@@ -34,6 +34,9 @@ import org.xrpl.xrpl4j.crypto.signing.Signature;
 import org.xrpl.xrpl4j.model.flags.PaymentFlags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 
+import java.util.List;
+import java.util.stream.Collectors;
+
 /**
  * Unit tests for {@link Transaction}.
  */
@@ -110,6 +113,20 @@ public class TransactionTest {
     assertThat(Transaction.typeMap.inverse().get(TransactionType.PAYMENT)).isEqualTo(ImmutablePayment.class);
     assertThat(Transaction.typeMap.inverse().get(TransactionType.ACCOUNT_SET)).isEqualTo(ImmutableAccountSet.class);
     assertThat(Transaction.typeMap.inverse().get(TransactionType.TRUST_SET)).isEqualTo(ImmutableTrustSet.class);
+  }
+
+  @Test
+  void typeMapIsSortedByTransactionTypeName() {
+    List<String> names = Transaction.typeMap.values().stream()
+      .map(TransactionType::name)
+      .collect(Collectors.toList());
+
+    assertThat(names).isSorted();
+  }
+
+  @Test
+  void everyTransactionTypeHasATypeMapEntry() {
+    assertThat(Transaction.typeMap.values()).containsExactlyInAnyOrder(TransactionType.values());
   }
 
   @Test

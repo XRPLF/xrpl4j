@@ -227,14 +227,14 @@ public class BinaryParser {
     if (type == 0) {
       type = this.readUInt8().intValue();
       if (type == 0 || type < 16) {
-        throw new Error("Cannot read FieldOrdinal, type_code out of range");
+        throw new IllegalArgumentException("Cannot read FieldOrdinal, type_code out of range");
       }
     }
 
     if (nth == 0) {
       nth = this.readUInt8().intValue();
       if (nth == 0 || nth < 16) {
-        throw new Error("Cannot read FieldOrdinal, field_code out of range");
+        throw new IllegalArgumentException("Cannot read FieldOrdinal, field_code out of range");
       }
     }
 

@@ -102,6 +102,20 @@ class BinaryParserTest {
   }
 
   @Test
+  void readFieldHeaderRejectsExtendedTypeCodeBelowSixteen() {
+    assertThatThrownBy(() -> new BinaryParser("0105").readFieldHeader())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Cannot read FieldOrdinal, type_code out of range");
+  }
+
+  @Test
+  void readFieldHeaderRejectsExtendedFieldCodeBelowSixteen() {
+    assertThatThrownBy(() -> new BinaryParser("1005").readFieldHeader())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Cannot read FieldOrdinal, field_code out of range");
+  }
+
+  @Test
   void readFailsFastOnTruncatedInputAndNamesTheShortfall() {
     BinaryParser parser = new BinaryParser("C1FF" + Strings.repeat("00", 10));
     assertThat(parser.readVariableLengthLength()).isEqualTo(448);

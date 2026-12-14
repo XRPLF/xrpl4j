@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.google.common.base.Strings;
 import com.google.common.primitives.UnsignedLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.Arguments;
@@ -58,6 +59,14 @@ class AmountTypeTest extends BaseSerializerTypeTest {
     // Negative
     assertThat(codec.fromHex("0000000000000064").toJson().asText()).isEqualTo("-100");
     assertThat(codec.fromHex("016345785D8A0000").toJson().asText()).isEqualTo("-100000000000000000");
+  }
+
+  @Test
+  void decodeIouAmountWithExponentOutOfRangeThrows() {
+    String hex = "FFC0000000000001" + Strings.repeat("00", 40);
+    assertThatThrownBy(() -> codec.fromHex(hex).toJson())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal precision out of range");
   }
 
   @Test

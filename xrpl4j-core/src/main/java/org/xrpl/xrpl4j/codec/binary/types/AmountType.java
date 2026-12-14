@@ -122,7 +122,7 @@ class AmountType extends SerializedType<AmountType> {
         exponent > MAX_IOU_EXPONENT ||
         exponent < MIN_IOU_EXPONENT
       ) {
-        throw new Error("Decimal precision out of range");
+        throw new IllegalArgumentException("Decimal precision out of range");
       }
       verifyNoDecimal(decimal);
     }
@@ -139,7 +139,7 @@ class AmountType extends SerializedType<AmountType> {
     BigDecimal exponent = new BigDecimal("1e" + -(MathUtils.getExponent(decimal) - 15));
     String integerNumberString = decimal.multiply(exponent).toPlainString();
     if (integerNumberString.indexOf(".") > 0) {
-      throw new Error("Decimal place found in integerNumberString");
+      throw new IllegalArgumentException("Decimal place found in integerNumberString");
     }
   }
 

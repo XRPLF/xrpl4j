@@ -52,7 +52,11 @@ import org.xrpl.xrpl4j.model.transactions.LoanSet;
 import org.xrpl.xrpl4j.model.transactions.Signer;
 import org.xrpl.xrpl4j.model.transactions.Transaction;
 
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Objects;
@@ -120,7 +124,8 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
    * @param keyIdentifierCharset The {@link Charset} used to convert each
    *                             {@link PrivateKeyReference#keyIdentifier()} to bytes when deriving a seed. Changing
    *                             this value changes the keys derived for identifiers that the two charsets encode
-   *                             differently.
+   *                             differently. Signing with, or deriving a key for, an identifier that this charset
+   *                             cannot encode throws an {@link IllegalArgumentException}.
    */
   public BcDerivedKeySignatureService(
     final ServerSecretSupplier serverSecretSupplier,
@@ -314,7 +319,7 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
       passphraseBytes = Hashing.hmacSha512(
           serverSecretBytes // <-- This is equivalent to the `passphraseBytes` in the xrpl.org docs.
         )
-        .hashBytes(accountIdentifier.getBytes(keyIdentifierCharset))
+        .hashBytes(encodeKeyIdentifier(accountIdentifier))
         .asBytes();
       return Seed.ed25519SeedFromPassphrase(Passphrase.of(passphraseBytes));
     } finally {
@@ -352,13 +357,41 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
       passphraseBytes = Hashing.hmacSha512(
           serverSecretBytes // <-- This is equivalent to the `passphraseBytes` in the xrpl.org docs.
         )
-        .hashBytes(accountIdentifier.getBytes(keyIdentifierCharset))
+        .hashBytes(encodeKeyIdentifier(accountIdentifier))
         .asBytes();
       return Seed.secp256k1SeedFromPassphrase(Passphrase.of(passphraseBytes));
     } finally {
       // Zero-out all bytes in both local arrays so secret material exists in-memory for as little time as possible.
       Arrays.fill(serverSecretBytes, (byte) 0);
       Arrays.fill(passphraseBytes, (byte) 0);
+    }
+  }
+
+  /**
+   * Convert a key identifier to bytes using this service's charset, rejecting any identifier that the charset cannot
+   * represent exactly. {@link String#getBytes(Charset)} would instead replace each unencodable character with the
+   * charset's replacement byte (usually {@code ?}), so that distinct identifiers would derive the same key.
+   *
+   * @param keyIdentifier A {@link String} to encode.
+   *
+   * @return A byte array containing the encoded identifier.
+   *
+   * @throws IllegalArgumentException if {@code keyIdentifier} cannot be encoded using this service's charset.
+   */
+  private byte[] encodeKeyIdentifier(final String keyIdentifier) {
+    try {
+      final ByteBuffer encoded = keyIdentifierCharset.newEncoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .encode(CharBuffer.wrap(keyIdentifier));
+      final byte[] bytes = new byte[encoded.remaining()];
+      encoded.get(bytes);
+      return bytes;
+    } catch (CharacterCodingException e) {
+      // The identifier is deliberately left out of the message.
+      throw new IllegalArgumentException(
+        "keyIdentifier contains characters that cannot be encoded as " + keyIdentifierCharset.name(), e
+      );
     }
   }
 

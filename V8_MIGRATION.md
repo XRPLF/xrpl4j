@@ -43,5 +43,10 @@ Name the charset rather than passing `Charset.defaultCharset()`, so that the der
 that the service runs on. Check that an existing account's address is unchanged before relying on the new
 configuration.
 
+The service also now throws `IllegalArgumentException` for a key identifier that its charset cannot encode, such as
+`Ω` in windows-1252, or an unpaired surrogate in any charset. It used to replace each such character with `?`, so that
+distinct identifiers, for example `user_Ω` and `user_?`, derived the same key. To keep using a key that was derived
+this way, pass the identifier with each such character already replaced by `?`.
+
 `CurrencyType` in the binary codec also decoded the three bytes of a standard currency code with the default charset,
 and now decodes them as ASCII. This changes nothing on a JVM with an ASCII-compatible default charset.

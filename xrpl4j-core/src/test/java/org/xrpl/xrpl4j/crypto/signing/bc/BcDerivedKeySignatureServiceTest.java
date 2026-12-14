@@ -656,6 +656,37 @@ class BcDerivedKeySignatureServiceTest {
       .isNotEqualTo(this.derivedKeySignatureService.derivePublicKey(nonAsciiReference));
   }
 
+  /**
+   * An identifier that the charset cannot encode must be rejected. Otherwise each such character is replaced with "?",
+   * and distinct identifiers derive the same key.
+   */
+  @Test
+  void generateSeedsRejectsUnencodableIdentifier() {
+    final BcDerivedKeySignatureService latin1Service = new BcDerivedKeySignatureService(
+      () -> ServerSecret.of("happy".getBytes(StandardCharsets.UTF_8)),
+      CaffeineSpec.parse("maximumSize=10000,expireAfterWrite=30s"),
+      StandardCharsets.ISO_8859_1
+    );
+    final String unmappable = "user_\u03A9"; // <-- Greek capital omega, which ISO-8859-1 cannot encode.
+    assertThrows(IllegalArgumentException.class, () -> latin1Service.generateEd25519XrplSeed(unmappable));
+    assertThrows(IllegalArgumentException.class, () -> latin1Service.generateSecp256k1Seed(unmappable));
+    assertThrows(
+      IllegalArgumentException.class,
+      () -> latin1Service.derivePublicKey(privateKeyReference(unmappable, KeyType.ED25519))
+    );
+    // The same identifier is fine in UTF-8, and is not confused with a literal "?".
+    assertThat(this.derivedKeySignatureService.generateEd25519XrplSeed(unmappable).decodedSeed().bytes())
+      .isNotEqualTo(this.derivedKeySignatureService.generateEd25519XrplSeed("user_?").decodedSeed().bytes());
+
+    final String malformed = "user_\uD800"; // <-- An unpaired surrogate, which no charset can encode.
+    assertThrows(
+      IllegalArgumentException.class, () -> this.derivedKeySignatureService.generateEd25519XrplSeed(malformed)
+    );
+    assertThrows(
+      IllegalArgumentException.class, () -> this.derivedKeySignatureService.generateSecp256k1Seed(malformed)
+    );
+  }
+
   @Test
   void constructorWithNullCharset() {
     assertThrows(NullPointerException.class, () -> new BcDerivedKeySignatureService(

@@ -1039,6 +1039,10 @@ String json = XrplBinaryCodec.getInstance().decode(hex);
 // After (v7.0.0):  "currency" : "$$$"
 ```
 
+A decoded 3-character currency code is therefore no longer always alphanumeric. Code that validates a decoded code
+against a pattern such as `[A-Za-z0-9]{3}`, or that places one unescaped into a URL, HTML, a file name, or a query,
+should allow for the symbols `<>(){}[]|?!@#$%^&*`.
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.

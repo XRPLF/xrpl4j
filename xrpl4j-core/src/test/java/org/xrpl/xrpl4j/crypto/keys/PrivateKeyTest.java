@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.codec.addresses.KeyType;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.crypto.TestConstants;
+import org.xrpl.xrpl4j.crypto.keys.bc.BcKeyUtils;
 import org.xrpl.xrpl4j.crypto.signing.bc.Secp256k1;
 
 import java.math.BigInteger;
@@ -307,7 +308,7 @@ class PrivateKeyTest {
 
   @Test
   void testSecp256k1NConstantMatchesCurveOrder() {
-    assertThat(new BigInteger(SECP256K1_N_HEX, 16)).isEqualTo(Secp256k1.EC_DOMAIN_PARAMETERS.getN());
+    assertThat(new BigInteger(SECP256K1_N_HEX, 16)).isEqualTo(BcKeyUtils.PARAMS.getN());
   }
 
   @Test

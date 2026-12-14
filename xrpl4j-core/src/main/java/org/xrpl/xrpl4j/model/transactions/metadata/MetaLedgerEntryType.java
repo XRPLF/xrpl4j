@@ -34,17 +34,6 @@ public interface MetaLedgerEntryType {
   MetaLedgerEntryType PERMISSIONED_DOMAIN = MetaLedgerEntryType.of("PermissionedDomain");
 
   @Beta
-  MetaLedgerEntryType BRIDGE = MetaLedgerEntryType.of("Bridge");
-
-  @Beta
-  MetaLedgerEntryType XCHAIN_OWNED_CREATE_ACCOUNT_CLAIM_ID = MetaLedgerEntryType.of(
-    "XChainOwnedCreateAccountClaimID"
-  );
-
-  @Beta
-  MetaLedgerEntryType XCHAIN_OWNED_CLAIM_ID = MetaLedgerEntryType.of("XChainOwnedClaimID");
-
-  @Beta
   MetaLedgerEntryType DID = MetaLedgerEntryType.of("DID");
 
   @Beta
@@ -117,12 +106,6 @@ public interface MetaLedgerEntryType {
         return MetaNfTokenPageObject.class;
       case "AMM":
         return MetaAmmObject.class;
-      case "Bridge":
-        return MetaBridgeObject.class;
-      case "XChainOwnedClaimID":
-        return MetaXChainOwnedClaimIdObject.class;
-      case "XChainOwnedCreateAccountClaimID":
-        return MetaXChainOwnedCreateAccountClaimIdObject.class;
       case "DID":
         return MetaDidObject.class;
       case "Oracle":

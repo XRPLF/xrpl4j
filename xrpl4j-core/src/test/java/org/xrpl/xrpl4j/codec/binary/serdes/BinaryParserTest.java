@@ -43,6 +43,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.binary.XrplBinaryCodec;
 import org.xrpl.xrpl4j.codec.binary.types.BlobType;
+import org.xrpl.xrpl4j.codec.binary.types.STObjectType;
 import org.xrpl.xrpl4j.model.jackson.ObjectMapperFactory;
 
 import java.util.Random;
@@ -401,6 +402,103 @@ class BinaryParserTest {
     final String fullwidthA = "\uFF21"; // <-- FULLWIDTH LATIN CAPITAL LETTER A
     assertThatThrownBy(() -> new BinaryParser(fullwidthA + fullwidthA).peek())
       .isInstanceOf(NumberFormatException.class);
+  }
+
+  /**
+   * xrpld puts the outermost object at depth 0, makes every field value one deeper than the object holding it and
+   * every array element one deeper than its array, and rejects anything deeper than 10. Each {@code Memos}/{@code Memo}
+   * level therefore costs two, so five levels put the innermost {@code Memo} at depth 10, which is the last one
+   * allowed.
+   */
+  @Test
+  void decodeAcceptsNestingAtTheMaximumDepth() {
+    assertThat(XrplBinaryCodec.getInstance().decode(nestedMemos(5, "")))
+      .isEqualTo("{\"Memos\":[{\"Memo\":{\"Memos\":[{\"Memo\":{\"Memos\":[{\"Memo\":{\"Memos\":[{\"Memo\":" +
+        "{\"Memos\":[{\"Memo\":{}}]}}]}}]}}]}}]}");
+  }
+
+  /**
+   * The 6,000-level payload is 24 KB. Before the limit existed it took minutes of CPU to decode, or overflowed the
+   * stack.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {6, 300, 6000})
+  void decodeRejectsNestingBeyondTheMaximumDepth(int levels) {
+    assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode(nestedMemos(levels, "")))
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseInstanceOf(IllegalArgumentException.class)
+      .hasRootCauseMessage("Maximum nesting depth of 10 exceeded at field Memos");
+  }
+
+  /**
+   * Leaf fields count towards the depth as well, as they do in xrpld, so an object at the maximum depth must be empty.
+   */
+  @Test
+  void decodeCountsLeafFieldsTowardsNestingDepth() {
+    final String emptyMemoData = "7D00";
+
+    assertThat(XrplBinaryCodec.getInstance().decode(nestedMemos(4, emptyMemoData)))
+      .contains("{\"Memo\":{\"MemoData\":\"\"}}");
+
+    assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode(nestedMemos(5, emptyMemoData)))
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseInstanceOf(IllegalArgumentException.class)
+      .hasRootCauseMessage("Maximum nesting depth of 10 exceeded at field MemoData");
+  }
+
+  @Test
+  void nestingDepthIsNotConsumedBySiblings() {
+    final String hex = "F9" + Strings.repeat("EAE1", 50) + "F1"; // one Memos array holding 50 empty Memo objects
+
+    final JsonNode decoded = readTree(XrplBinaryCodec.getInstance().decode(hex));
+    assertThat(decoded.get("Memos")).hasSize(50);
+  }
+
+  @Test
+  void readFieldValueWorksAgainAfterRejectingDeepNesting() {
+    final BinaryParser parser = new BinaryParser(nestedMemos(6, "") + "F9EAE1F1");
+
+    assertThatThrownBy(() -> parser.readType(STObjectType.class))
+      .hasRootCauseMessage("Maximum nesting depth of 10 exceeded at field Memos");
+
+    // The failed read stopped after the sixth Memos header. Skip the sixth Memo header and the six pairs of closing
+    // markers to reach the well-formed object that follows.
+    parser.skip(1 + 6 * 2);
+    assertThat(parser.readType(STObjectType.class).toJson().toString()).isEqualTo("{\"Memos\":[{\"Memo\":{}}]}");
+  }
+
+  /**
+   * {@code toJson} parses the bytes an {@link STObjectType} holds, so it must apply the limit to bytes that never went
+   * through {@code fromParser}.
+   */
+  @Test
+  void toJsonRejectsDeepNestingInBytesThatWereNeverParsed() {
+    final STObjectType unparsed = new STObjectType(UnsignedByteArray.fromHex(nestedMemos(300, "")));
+
+    assertThatThrownBy(unparsed::toJson)
+      .isInstanceOf(RuntimeException.class)
+      .hasRootCauseMessage("Maximum nesting depth of 10 exceeded at field Memos");
+  }
+
+  /**
+   * Build an object holding {@code levels} levels of a {@code Memos} array with one {@code Memo} object in it, each
+   * inside the one before.
+   *
+   * @param levels       How many {@code Memos}/{@code Memo} levels to nest.
+   * @param innermostHex The hex of the fields to put in the innermost {@code Memo}.
+   *
+   * @return The hex encoding of the object.
+   */
+  private static String nestedMemos(int levels, String innermostHex) {
+    return Strings.repeat("F9EA", levels) + innermostHex + Strings.repeat("E1F1", levels);
+  }
+
+  private static JsonNode readTree(String json) {
+    try {
+      return ObjectMapperFactory.create().readTree(json);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private static byte[] randomBytes(int length) {

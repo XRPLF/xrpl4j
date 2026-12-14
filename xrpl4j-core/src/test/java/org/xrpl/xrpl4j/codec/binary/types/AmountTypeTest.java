@@ -21,6 +21,7 @@ package org.xrpl.xrpl4j.codec.binary.types;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -32,6 +33,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.stream.Stream;
 
 /**
@@ -85,6 +87,21 @@ class AmountTypeTest extends BaseSerializerTypeTest {
     assertThatThrownBy(() -> codec.fromHex(hex).toJson())
       .isInstanceOf(IllegalArgumentException.class)
       .hasMessage("Decimal precision out of range");
+  }
+
+  @Test
+  void verifyNoDecimalRejectsMoreThanSixteenDigits() {
+    // Not reachable through decoding, because the precision check in assertIouIsValid rejects such a value first.
+    assertThatThrownBy(() -> AmountType.verifyNoDecimal(new BigDecimal("18014398509481983")))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal place found in integerNumberString");
+  }
+
+  @Test
+  void verifyNoDecimalAcceptsSixteenDigits() {
+    assertThatCode(() -> AmountType.verifyNoDecimal(new BigDecimal("1234567890123456"))).doesNotThrowAnyException();
+    assertThatCode(() -> AmountType.verifyNoDecimal(new BigDecimal("1.234567890123456e-80")))
+      .doesNotThrowAnyException();
   }
 
   @Test

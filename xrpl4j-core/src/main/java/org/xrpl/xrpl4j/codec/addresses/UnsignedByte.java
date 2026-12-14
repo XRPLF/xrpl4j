@@ -23,7 +23,6 @@ package org.xrpl.xrpl4j.codec.addresses;
 import com.google.common.base.Preconditions;
 import com.google.common.io.BaseEncoding;
 
-import java.math.BigInteger;
 import java.util.Objects;
 import javax.security.auth.Destroyable;
 
@@ -88,17 +87,60 @@ public class UnsignedByte implements Destroyable {
   }
 
   /**
-   * Construct an {@link UnsignedByte} from a hexadecimal {@link String}.
+   * Construct an {@link UnsignedByte} from a hexadecimal {@link String} of exactly two characters.
    *
-   * @param hex A hexadecimal encoded {@link String}.
+   * <p>Only the ASCII characters {@code 0-9}, {@code a-f} and {@code A-F} are accepted. Other characters that
+   * {@link Character#digit(char, int)} treats as digits (e.g., fullwidth or Arabic-Indic digits) are rejected, so that
+   * exactly one {@link String} (ignoring case) decodes to any given byte.
+   *
+   * @param hex A hexadecimal encoded {@link String} that is exactly two characters long.
    *
    * @return An {@link UnsignedByte}.
+   *
+   * @throws NumberFormatException if {@code hex} is not exactly two characters long, or if either character is not an
+   *                               ASCII hexadecimal digit.
    */
   public static UnsignedByte of(final String hex) {
     Objects.requireNonNull(hex);
-    byte highBits = new BigInteger(hex.substring(0, 1), 16).byteValue();
-    byte lowBits = new BigInteger(hex.substring(1, 2), 16).byteValue();
-    return UnsignedByte.of(highBits, lowBits);
+    if (hex.length() != 2) {
+      // One byte is exactly two hex digits. Reading only the first two characters of a longer input would silently
+      // ignore the rest. The input is deliberately left out of the message: it may be secret key material.
+      throw new NumberFormatException("Hex must be exactly 2 characters long, but was " + hex.length() + ".");
+    }
+    final int highBits = hexDigit(hex.charAt(0)); // <-- first character: the upper 4 bits of the byte.
+    final int lowBits = hexDigit(hex.charAt(1)); // <-- second character: the lower 4 bits of the byte.
+    // Shifting left by 4 moves `highBits` into the upper half of the byte (the same as multiplying by 16), leaving the
+    // lower half zero for `lowBits` to fill. E.g., "A7" is (10 << 4) + 7 = 160 + 7 = 167, which is 0xA7.
+    return new UnsignedByte((highBits << 4) + lowBits);
+  }
+
+  /**
+   * Converts an ASCII hexadecimal digit to its value.
+   *
+   * @param character A {@code char} to convert.
+   *
+   * @return The value of {@code character}, from 0 to 15.
+   *
+   * @throws NumberFormatException if {@code character} is not one of {@code 0-9}, {@code a-f} or {@code A-F}.
+   */
+  private static int hexDigit(final char character) {
+    // A `char` is a number: its character code. Subtracting one `char` from another gives an `int`, which is the
+    // distance between the two codes. Each range below is contiguous in ASCII, so the distance from the start of a
+    // range is the digit's position in that range.
+    if (character >= '0' && character <= '9') {
+      // '0'..'9' are codes 48..57, so e.g. '7' - '0' is 55 - 48 = 7.
+      return character - '0';
+    }
+    if (character >= 'a' && character <= 'f') {
+      // 'a'..'f' are codes 97..102 and stand for 10..15, so e.g. 'c' - 'a' + 10 is 99 - 97 + 10 = 12.
+      return character - 'a' + 10;
+    }
+    if (character >= 'A' && character <= 'F') {
+      // 'A'..'F' are codes 65..70 and also stand for 10..15, so e.g. 'C' - 'A' + 10 is 67 - 65 + 10 = 12.
+      return character - 'A' + 10;
+    }
+    // The offending character is deliberately left out of the message: the input may be secret key material.
+    throw new NumberFormatException("Hex must contain only the ASCII characters 0-9, a-f and A-F.");
   }
 
   /**

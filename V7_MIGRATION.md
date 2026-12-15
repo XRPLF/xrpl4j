@@ -58,6 +58,8 @@ Version 7.0.0 introduces several breaking changes:
     `A-F`.
 23. **`BcSignatureService` takes signer `Supplier`s instead of signer instances** — the constructor that accepted an
     `Ed25519Signer` and an `ECDSASigner` is removed.
+24. **`BinaryParser.readFieldHeader()` and `AmountType` throw `IllegalArgumentException`** instead of `Error` on an
+    out-of-range field header and on an out-of-range IOU amount.
 
 ## Breaking Changes
 
@@ -1001,6 +1003,37 @@ SignatureService<PrivateKey> signatureService = new BcSignatureService(
 
 Each supplier should return a new signer on every call. A supplier that returns a shared instance restores the old
 behavior, including the retained key.
+
+### 24. `BinaryParser.readFieldHeader()` and `AmountType` throw `IllegalArgumentException` instead of `Error`
+
+`BinaryParser.readFieldHeader()` previously threw `new Error("Cannot read FieldOrdinal, type_code out of range")` when
+an extended type code was below 16, and `new Error("Cannot read FieldOrdinal, field_code out of range")` when an
+extended field code was below 16. `AmountType` threw `new Error("Decimal precision out of range")` when decoding an IOU
+amount whose precision or exponent is out of range, and `new Error("Decimal place found in integerNumberString")` from
+the check that follows it. All four sites now throw `IllegalArgumentException` with the same messages, as the sites in
+section 10 do.
+
+Through `XrplBinaryCodec.decode`, a field header error arrives wrapped in a `RuntimeException` that names the
+serialized type, with the `IllegalArgumentException` in its cause chain. An out-of-range IOU amount arrives as the
+`IllegalArgumentException` itself.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  XrplBinaryCodec.getInstance().decode(hex);
+} catch (Error e) {
+  // handle malformed input
+}
+
+// After (v7.0.0):
+try {
+  XrplBinaryCodec.getInstance().decode(hex);
+} catch (RuntimeException e) {
+  // handle malformed input
+}
+```
 
 ## Backward Compatibility
 

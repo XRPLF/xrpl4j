@@ -34,6 +34,9 @@ import org.xrpl.xrpl4j.crypto.signing.Signature;
 import org.xrpl.xrpl4j.model.flags.PaymentFlags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 
+import java.util.List;
+import java.util.stream.Collectors;
+
 /**
  * Unit tests for {@link Transaction}.
  */
@@ -91,20 +94,6 @@ public class TransactionTest {
     assertThat(Transaction.typeMap.get(ImmutableAmmDelete.class)).isEqualTo(TransactionType.AMM_DELETE);
     assertThat(Transaction.typeMap.get(ImmutableAmmClawback.class)).isEqualTo(TransactionType.AMM_CLAWBACK);
     assertThat(Transaction.typeMap.get(ImmutableClawback.class)).isEqualTo(TransactionType.CLAWBACK);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAccountCreateCommit.class))
-      .isEqualTo(TransactionType.XCHAIN_ACCOUNT_CREATE_COMMIT);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAddAccountCreateAttestation.class))
-      .isEqualTo(TransactionType.XCHAIN_ADD_ACCOUNT_CREATE_ATTESTATION);
-    assertThat(Transaction.typeMap.get(ImmutableXChainAddClaimAttestation.class))
-      .isEqualTo(TransactionType.XCHAIN_ADD_CLAIM_ATTESTATION);
-    assertThat(Transaction.typeMap.get(ImmutableXChainClaim.class)).isEqualTo(TransactionType.XCHAIN_CLAIM);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCommit.class)).isEqualTo(TransactionType.XCHAIN_COMMIT);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCreateBridge.class))
-      .isEqualTo(TransactionType.XCHAIN_CREATE_BRIDGE);
-    assertThat(Transaction.typeMap.get(ImmutableXChainCreateClaimId.class))
-      .isEqualTo(TransactionType.XCHAIN_CREATE_CLAIM_ID);
-    assertThat(Transaction.typeMap.get(ImmutableXChainModifyBridge.class))
-      .isEqualTo(TransactionType.XCHAIN_MODIFY_BRIDGE);
     assertThat(Transaction.typeMap.get(ImmutableDidSet.class)).isEqualTo(TransactionType.DID_SET);
     assertThat(Transaction.typeMap.get(ImmutableDidDelete.class)).isEqualTo(TransactionType.DID_DELETE);
     assertThat(Transaction.typeMap.get(ImmutableOracleSet.class)).isEqualTo(TransactionType.ORACLE_SET);
@@ -124,6 +113,20 @@ public class TransactionTest {
     assertThat(Transaction.typeMap.inverse().get(TransactionType.PAYMENT)).isEqualTo(ImmutablePayment.class);
     assertThat(Transaction.typeMap.inverse().get(TransactionType.ACCOUNT_SET)).isEqualTo(ImmutableAccountSet.class);
     assertThat(Transaction.typeMap.inverse().get(TransactionType.TRUST_SET)).isEqualTo(ImmutableTrustSet.class);
+  }
+
+  @Test
+  void typeMapIsSortedByTransactionTypeName() {
+    List<String> names = Transaction.typeMap.values().stream()
+      .map(TransactionType::name)
+      .collect(Collectors.toList());
+
+    assertThat(names).isSorted();
+  }
+
+  @Test
+  void everyTransactionTypeHasATypeMapEntry() {
+    assertThat(Transaction.typeMap.values()).containsExactlyInAnyOrder(TransactionType.values());
   }
 
   @Test

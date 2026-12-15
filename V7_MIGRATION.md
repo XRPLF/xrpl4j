@@ -60,7 +60,9 @@ Version 7.0.0 introduces several breaking changes:
     `Ed25519Signer` and an `ECDSASigner` is removed.
 24. **`BinaryParser.readFieldHeader()` and `AmountType` throw `IllegalArgumentException`** instead of `Error` on an
     out-of-range field header and on an out-of-range IOU amount.
-25. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer encodes a zero
+25. **Binary codec accepts symbols in 3-character currency codes** — `CurrencyType` now allows the symbols
+    `<>(){}[]|?!@#$%^&*` that xrpld allows, so a code such as `$$$` encodes and decodes as 3 characters instead of hex.
+26. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer encodes a zero
     amount with the sign bit cleared, and an MPT zero with the sign bit cleared decodes to `"0"`.
 
 ## Breaking Changes
@@ -1037,7 +1039,46 @@ try {
 }
 ```
 
-### 25. `"-0"` XRP and MPT amounts encode as canonical positive zero
+### 25. Binary codec accepts symbols in 3-character currency codes
+
+xrpld allows a 3-character currency code to contain letters, digits, and the symbols `<>(){}[]|?!@#$%^&*`. The
+binary codec's `CurrencyType` previously allowed only letters and digits, so it could not encode a code such as
+`$$$`, and it decoded such a currency to its 40-character hex form. It now uses the same character set as xrpld.
+
+This changes two behaviors of `XrplBinaryCodec` and of anything built on it, such as transaction signing:
+
+- **Encoding:** a 3-character code that contains only allowed characters, such as `$$$` or `A&B`, is now encoded.
+  Previously it threw `IllegalArgumentException` with the message `Unsupported Currency representation: $$$`.
+  3-character codes containing any other character (for example a space, `.`, `-`, `~`, or a non-ASCII character)
+  are still rejected.
+- **Decoding:** a 20-byte currency whose three code bytes (offsets 12–14) are all in the allowed set, and whose other
+  17 bytes are all zero, now decodes to the 3-character code. Previously a code containing a symbol decoded to 40
+  characters of hex. For example, `0000000000000000000000002424240000000000` decoded to itself in v6 and decodes to
+  `$$$` in v7. This matches the currency code that xrpld reports for the same bytes. A currency with a nonzero byte
+  anywhere else, such as `2400000000000000000000002424240000000000`, still decodes to hex, as it did in v6.
+
+`XRP` is unchanged: the code `XRP` encodes to the all-zero native currency, and a non-native currency whose code
+bytes spell `XRP` still decodes to hex.
+
+**Migration:**
+
+No change is needed to encode currency codes. Code that decodes binary and compares a currency against the
+40-character hex form of a symbol code (three allowed code bytes at offsets 12–14, every other byte zero) should
+compare against the 3-character code instead. Comparisons against any other hex currency are unaffected, because those
+currencies still decode to hex:
+
+```java
+String json = XrplBinaryCodec.getInstance().decode(hex);
+
+// Before (v6.x.x): "currency" : "0000000000000000000000002424240000000000"
+// After (v7.0.0):  "currency" : "$$$"
+```
+
+A decoded 3-character currency code is therefore no longer always alphanumeric. Code that validates a decoded code
+against a pattern such as `[A-Za-z0-9]{3}`, or that places one unescaped into a URL, HTML, a file name, or a query,
+should allow for the symbols `<>(){}[]|?!@#$%^&*`.
+
+### 26. `"-0"` XRP and MPT amounts encode as canonical positive zero
 
 The binary codec previously carried the leading `-` of a zero amount into the encoded sign bit. An XRP amount of
 `"-0"` encoded as `0000000000000000`, and an MPT amount with a `value` of `"-0"` encoded with a leading byte of

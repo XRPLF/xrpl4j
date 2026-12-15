@@ -1141,9 +1141,9 @@ The same lifecycle fields are readable off the ledger object and out of transact
 
 `LEVersion` selects the accounting rules xrpld applies to the vault. Vaults created before `LendingProtocolV1_1`
 activated carry no `LEVersion` field and are treated as version `0` (legacy accounting); vaults created afterwards
-carry version `1` (LoanBroker cash-basis accounting), and later Lending Protocol amendments introduce higher
-versions. Code that reads `leVersion()` should therefore treat it as a floor to compare against rather than a value
-to pin:
+carry version `1` (LoanBroker cash-basis accounting) — but only until a later Lending Protocol amendment activates.
+Once `LendingProtocolV1_2` is enabled, for example, newly created vaults carry version `2` instead. Code that reads
+`leVersion()` should therefore treat it as a floor to compare against rather than a value to pin:
 
 ```java
 // Prefer this ...

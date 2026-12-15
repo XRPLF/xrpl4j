@@ -1210,11 +1210,24 @@ public class LendingProtocolIT extends AbstractIT {
     );
     final SubmitResult<LoanBrokerSet> loanBrokerSetResult = xrplClient.submit(signedLoanBrokerSet);
 
-    logger.info("LoanBrokerSet against an open-ended Vault was rejected with: {}",
-      loanBrokerSetResult.engineResult());
-    assertThat(loanBrokerSetResult.engineResult())
+    final String engineResult = loanBrokerSetResult.engineResult();
+    logger.info("LoanBrokerSet against an open-ended Vault was rejected with: {}", engineResult);
+    assertThat(engineResult)
       .isNotEqualTo(SUCCESS_STATUS)
       .isNotEqualTo(TransactionResultCodes.TEM_DISABLED);
+
+    // tem/tef/tel results are terminal: the transaction never reaches a ledger, so there is nothing to wait for.
+    // Anything else (a tec, or a ter such as terQUEUED) can still be applied in a later ledger, so wait for the
+    // transaction to validate and assert that its final result is a rejection too.
+    if (!engineResult.startsWith("tem") && !engineResult.startsWith("tef") && !engineResult.startsWith("tel")) {
+      final TransactionResult<LoanBrokerSet> validatedResult = this.scanForResult(
+        () -> this.getValidatedTransaction(signedLoanBrokerSet.hash(), LoanBrokerSet.class)
+      );
+      assertThat(validatedResult.metadata()
+        .orElseThrow(() -> new RuntimeException("Metadata is missing."))
+        .transactionResult()
+      ).isNotEqualTo(SUCCESS_STATUS);
+    }
   }
 
   /**

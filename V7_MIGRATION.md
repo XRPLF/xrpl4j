@@ -59,6 +59,10 @@ Version 7.0.0 introduces several breaking changes:
 23. **`BcSignatureService` takes signer `Supplier`s instead of signer instances** — the constructor that accepted an
     `Ed25519Signer` and an `ECDSASigner` is removed.
 
+v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
+than breaking changes, and are described in
+[New in v7.0.0: Single Asset Vault and Lending Protocol V1.1](#new-in-v700-single-asset-vault-and-lending-protocol-v11).
+
 ## Breaking Changes
 
 ### 1. Issue Model
@@ -1001,6 +1005,108 @@ SignatureService<PrivateKey> signatureService = new BcSignatureService(
 
 Each supplier should return a new signer on every call. A supplier that returns a shared instance restores the old
 behavior, including the retained key.
+
+## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1
+
+These are additions, not breaking changes — existing v6.x.x code that does not touch Vaults compiles and behaves
+unchanged. They are listed here because the `Issue` refactor in
+[1. Issue Model](#1-issue-model) was made to support them, and because applications upgrading to v7.0.0 in order to
+use Vaults will want the full surface in one place.
+
+All of the types below are annotated `@Beta` until the `SingleAssetVault` and `LendingProtocol` amendments are
+enabled on Mainnet; their APIs may change in a minor release.
+
+### Closed-ended vaults: `VaultKind`, `SubscriptionDate` and `RedemptionDate`
+
+`VaultCreate` gained three optional fields that together describe a *closed-ended* vault — one with a defined
+subscription/investment/redemption lifecycle, as opposed to the default open-ended kind:
+
+```java
+VaultCreate vaultCreate = VaultCreate.builder()
+  .account(ownerAddress)
+  .fee(fee)
+  .sequence(sequence)
+  .asset(Issue.XRP)
+  .vaultKind(VaultKind.CLOSED_ENDED)
+  .subscriptionDate(subscriptionDate) // seconds since the Ripple Epoch
+  .redemptionDate(redemptionDate)
+  .signingPublicKey(publicKey)
+  .build();
+```
+
+`VaultCreate.check()` enforces the structural rules only:
+
+- `SubscriptionDate` and `RedemptionDate` are allowed **only** when `vaultKind()` is `VaultKind.CLOSED_ENDED`.
+- When `vaultKind()` is `VaultKind.CLOSED_ENDED`, **both** are required.
+- `RedemptionDate` must be strictly after `SubscriptionDate`.
+
+It deliberately does **not** enforce xrpld's numeric bounds on the investment period (the gap between the two
+dates). `VaultCreate.MIN_INVESTMENT_PERIOD_SECONDS` and `VaultCreate.MAX_INVESTMENT_PERIOD_SECONDS` are published as
+documented helpers for callers who want to check locally, but xrpl4j leaves the decision to xrpld. This matters
+because Immutables' `@Value.Check` also runs when Jackson deserializes a transaction read back off the ledger: if
+xrpl4j rejected an out-of-bounds investment period, a released version would stop being able to parse valid
+on-ledger `VaultCreate` transactions — and therefore entire `account_tx` pages — as soon as xrpld changed the
+bound. It has already moved once, from 60 seconds to 180.
+
+Only a closed-ended vault may have a `LoanBroker` attached to it once the `LendingProtocolV1_1` amendment is
+enabled.
+
+### `VaultObject` and `MetaVaultObject`: `LEVersion`, `VaultKind` and the lifecycle dates
+
+The same lifecycle fields are readable off the ledger object and out of transaction metadata:
+
+| Accessor | `VaultObject` | `MetaVaultObject` |
+| --- | --- | --- |
+| `leVersion()` | `UnsignedInteger`, defaults to `UnsignedInteger.ZERO` | `Optional<UnsignedInteger>` |
+| `vaultKind()` | `VaultKind`, defaults to `VaultKind.OPEN_ENDED` | `Optional<VaultKind>` |
+| `subscriptionDate()` | `Optional<UnsignedLong>` | `Optional<UnsignedLong>` |
+| `redemptionDate()` | `Optional<UnsignedLong>` | `Optional<UnsignedLong>` |
+
+`LEVersion` selects the accounting rules xrpld applies to the vault. Vaults created before `LendingProtocolV1_1`
+activated carry no `LEVersion` field and are treated as version `0` (legacy accounting); vaults created afterwards
+carry version `1` (LoanBroker cash-basis accounting), and later Lending Protocol amendments introduce higher
+versions. Code that reads `leVersion()` should therefore treat it as a floor to compare against rather than a value
+to pin:
+
+```java
+// Prefer this ...
+if (vaultObject.leVersion().longValue() >= 1L) { /* cash-basis accounting */ }
+
+// ... over this, which breaks when the next LendingProtocol amendment activates.
+if (vaultObject.leVersion().equals(UnsignedInteger.ONE)) { /* ... */ }
+```
+
+`VaultObject.vaultKind()` is omitted from serialized JSON when it is `VaultKind.OPEN_ENDED`, matching xrpld.
+
+### `VaultDelete.memoData()`
+
+`VaultDelete` gained an optional `memoData()` returning `Optional<VaultData>`. Despite the name, this is xrpld's
+top-level `sfMemoData` field on the transaction, and is unrelated to the `Memos` array carried by every
+`Transaction`.
+
+### `CredentialIDs` on `VaultWithdraw` and `LoanBrokerCoverWithdraw`
+
+Both transactions gained a `credentialIds()` returning `List<Hash256>` (empty by default), used to present
+credentials when withdrawing from a permissioned vault. Each class validates that the list holds at most 8 entries
+and that the entries are unique; violating either throws `IllegalArgumentException` at build time.
+
+```java
+VaultWithdraw withdraw = VaultWithdraw.builder()
+  .account(depositorAddress)
+  .fee(fee)
+  .sequence(sequence)
+  .vaultId(vaultId)
+  .amount(amount)
+  .addCredentialIds(credentialId)
+  .signingPublicKey(publicKey)
+  .build();
+```
+
+### Not yet supported
+
+The `LendingProtocolV1_2`-gated vault flags — `tfVaultDepositBlock`/`tfVaultDepositUnblock` on `VaultSet`,
+`tfVaultDonate` on `VaultDeposit`, and `tfVaultOwnerCanBlockDeposit` on `VaultCreate` — are not implemented in
+v7.0.0. They will be added once `LendingProtocolV1_2` is supported by xrpld.
 
 ## Backward Compatibility
 

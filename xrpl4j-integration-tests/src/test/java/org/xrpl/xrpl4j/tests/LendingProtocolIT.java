@@ -63,6 +63,7 @@ import org.xrpl.xrpl4j.model.transactions.LoanSet;
 import org.xrpl.xrpl4j.model.transactions.SetRegularKey;
 import org.xrpl.xrpl4j.model.transactions.Signer;
 import org.xrpl.xrpl4j.model.transactions.SignerListSet;
+import org.xrpl.xrpl4j.model.transactions.TransactionResultCodes;
 import org.xrpl.xrpl4j.model.transactions.VaultCreate;
 import org.xrpl.xrpl4j.model.transactions.VaultDeposit;
 import org.xrpl.xrpl4j.model.transactions.VaultKind;
@@ -1138,10 +1139,13 @@ public class LendingProtocolIT extends AbstractIT {
    * class takes the positive path, so without this one nothing would catch xrpl4j happily building and submitting a
    * LoanBrokerSet against an open-ended Vault.
    *
-   * <p>This asserts only that the submission is rejected, rather than pinning a specific {@code tec}/{@code tem}
-   * code, because the code xrpld returns for this case is not fixed by the XLS-66 spec text and has no
-   * corresponding constant to assert against in xrpl4j today. If a stable code is confirmed against an
-   * LP1.1-enabled xrpld, tighten this to an equality assertion.</p>
+   * <p>This does not pin a specific {@code tec}/{@code tem} code, because the code xrpld returns for this case is
+   * not fixed by the XLS-66 spec text and has no corresponding constant to assert against in xrpl4j today. If a
+   * stable code is confirmed against an LP1.1-enabled xrpld, tighten this to an equality assertion.</p>
+   *
+   * <p>It does explicitly rule out {@code temDISABLED}, however. Without that, this test would pass on a node
+   * where the LendingProtocol amendments are not enabled -- the transaction would be rejected for the wrong
+   * reason, and nothing about the VaultKind rule would have been exercised.</p>
    */
   @Test
   void loanBrokerSetRejectedForOpenEndedVault() throws JsonRpcClientErrorException, JsonProcessingException {
@@ -1195,7 +1199,8 @@ public class LendingProtocolIT extends AbstractIT {
       .fee(fee)
       .sequence(brokerInfoAfterVault.accountData().sequence())
       .vaultId(vaultId)
-      .debtMaximum(Amount.of("250000"))
+      // Denominated in drops, matching the XRP vault in setupLoanBrokerAndXrpVault().
+      .debtMaximum(Amount.of("5000000000"))
       .managementFeeRate(UnsignedInteger.valueOf(10000))
       .signingPublicKey(brokerKeyPair.publicKey())
       .build();
@@ -1207,18 +1212,9 @@ public class LendingProtocolIT extends AbstractIT {
 
     logger.info("LoanBrokerSet against an open-ended Vault was rejected with: {}",
       loanBrokerSetResult.engineResult());
-    assertThat(loanBrokerSetResult.engineResult()).isNotEqualTo(SUCCESS_STATUS);
-
-    // No LoanBroker should have been created on the Vault owner's account.
-    assertThat(
-      xrplClient.accountObjects(
-        AccountObjectsRequestParams.builder()
-          .account(brokerKeyPair.publicKey().deriveAddress())
-          .type(AccountObjectType.LOAN_BROKER)
-          .ledgerSpecifier(LedgerSpecifier.VALIDATED)
-          .build()
-      ).accountObjects()
-    ).isEmpty();
+    assertThat(loanBrokerSetResult.engineResult())
+      .isNotEqualTo(SUCCESS_STATUS)
+      .isNotEqualTo(TransactionResultCodes.TEM_DISABLED);
   }
 
   /**

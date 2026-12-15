@@ -195,7 +195,7 @@ public interface VaultObject extends LedgerObject {
   @JsonProperty("Scale")
   @Value.Default
   default AssetScale scale() {
-    return AssetScale.of(UnsignedInteger.ZERO);
+    return AssetScale.ZERO;
   }
 
   /**

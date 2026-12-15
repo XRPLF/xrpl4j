@@ -800,6 +800,8 @@ public class Wrappers {
   @Beta
   abstract static class _AssetScale extends Wrapper<UnsignedInteger> implements Serializable {
 
+    public static final AssetScale ZERO = AssetScale.of(UnsignedInteger.ZERO);
+
     @Override
     public String toString() {
       return this.value().toString();

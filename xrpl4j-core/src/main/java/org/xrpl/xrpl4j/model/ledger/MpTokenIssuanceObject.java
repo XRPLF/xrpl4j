@@ -88,7 +88,7 @@ public interface MpTokenIssuanceObject extends LedgerObject {
   @JsonProperty("AssetScale")
   @Value.Default
   default AssetScale assetScale() {
-    return AssetScale.of(UnsignedInteger.ZERO);
+    return AssetScale.ZERO;
   }
 
   /**

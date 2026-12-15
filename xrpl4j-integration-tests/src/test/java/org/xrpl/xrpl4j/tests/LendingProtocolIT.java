@@ -1139,13 +1139,14 @@ public class LendingProtocolIT extends AbstractIT {
    * class takes the positive path, so without this one nothing would catch xrpl4j happily building and submitting a
    * LoanBrokerSet against an open-ended Vault.
    *
-   * <p>This does not pin a specific {@code tec}/{@code tem} code, because the code xrpld returns for this case is
-   * not fixed by the XLS-66 spec text and has no corresponding constant to assert against in xrpl4j today. If a
-   * stable code is confirmed against an LP1.1-enabled xrpld, tighten this to an equality assertion.</p>
+   * <p>xrpld enforces this in {@code LoanBrokerSet}'s preclaim, which returns {@code tecNO_PERMISSION} when
+   * {@code LendingProtocolV1_1} is enabled and the Vault is not closed-ended. Because that is a {@code tec}, the
+   * transaction is applied to a ledger, so the rejection is asserted both on the submit result and on the
+   * validated metadata.</p>
    *
-   * <p>It does explicitly rule out {@code temDISABLED}, however. Without that, this test would pass on a node
-   * where the LendingProtocol amendments are not enabled -- the transaction would be rejected for the wrong
-   * reason, and nothing about the VaultKind rule would have been exercised.</p>
+   * <p>Asserting the exact code also rules out a rejection for the wrong reason. On a node where the
+   * LendingProtocol amendments are not enabled the result would be {@code temDISABLED}, and nothing about the
+   * VaultKind rule would have been exercised.</p>
    */
   @Test
   void loanBrokerSetRejectedForOpenEndedVault() throws JsonRpcClientErrorException, JsonProcessingException {
@@ -1212,22 +1213,16 @@ public class LendingProtocolIT extends AbstractIT {
 
     final String engineResult = loanBrokerSetResult.engineResult();
     logger.info("LoanBrokerSet against an open-ended Vault was rejected with: {}", engineResult);
-    assertThat(engineResult)
-      .isNotEqualTo(SUCCESS_STATUS)
-      .isNotEqualTo(TransactionResultCodes.TEM_DISABLED);
+    assertThat(engineResult).isEqualTo(TransactionResultCodes.TEC_NO_PERMISSION);
 
-    // tem/tef/tel results are terminal: the transaction never reaches a ledger, so there is nothing to wait for.
-    // Anything else (a tec, or a ter such as terQUEUED) can still be applied in a later ledger, so wait for the
-    // transaction to validate and assert that its final result is a rejection too.
-    if (!engineResult.startsWith("tem") && !engineResult.startsWith("tef") && !engineResult.startsWith("tel")) {
-      final TransactionResult<LoanBrokerSet> validatedResult = this.scanForResult(
-        () -> this.getValidatedTransaction(signedLoanBrokerSet.hash(), LoanBrokerSet.class)
-      );
-      assertThat(validatedResult.metadata()
-        .orElseThrow(() -> new RuntimeException("Metadata is missing."))
-        .transactionResult()
-      ).isNotEqualTo(SUCCESS_STATUS);
-    }
+    // A tec result is applied to a ledger, so the same rejection must appear in the validated metadata.
+    final TransactionResult<LoanBrokerSet> validatedResult = this.scanForResult(
+      () -> this.getValidatedTransaction(signedLoanBrokerSet.hash(), LoanBrokerSet.class)
+    );
+    assertThat(validatedResult.metadata()
+      .orElseThrow(() -> new RuntimeException("Metadata is missing."))
+      .transactionResult()
+    ).isEqualTo(TransactionResultCodes.TEC_NO_PERMISSION);
   }
 
   /**

@@ -1008,8 +1008,9 @@ behavior, including the retained key.
 
 ## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1
 
-These are additions, not breaking changes — existing v6.x.x code that does not touch Vaults compiles and behaves
-unchanged. They are listed here because the `Issue` refactor in
+Everything in this section is an addition: nothing here removes or changes an existing API, so none of it on its own
+requires a change to v6.x.x code. The [Breaking Changes](#breaking-changes) above still apply to a v6.x.x codebase
+regardless of whether it uses Vaults. These additions are listed here because the `Issue` refactor in
 [1. Issue Model](#1-issue-model) was made to support them, and because applications upgrading to v7.0.0 in order to
 use Vaults will want the full surface in one place.
 
@@ -1048,8 +1049,10 @@ xrpl4j rejected an out-of-bounds investment period, a released version would sto
 on-ledger `VaultCreate` transactions — and therefore entire `account_tx` pages — as soon as xrpld changed the
 bound. It has already moved once, from 60 seconds to 180.
 
-Only a closed-ended vault may have a `LoanBroker` attached to it once the `LendingProtocolV1_1` amendment is
-enabled.
+Once the `LendingProtocolV1_1` amendment is enabled, a `LoanBrokerSet` may only attach a LoanBroker to a
+closed-ended vault; submitting one against an open-ended vault is rejected. xrpld is the authority on how this
+interacts with LoanBrokers that already exist on open-ended vaults — xrpl4j does not model that, and imposes no
+client-side check of its own here.
 
 ### `VaultObject` and `MetaVaultObject`: `LEVersion`, `VaultKind` and the lifecycle dates
 

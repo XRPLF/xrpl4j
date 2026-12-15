@@ -539,7 +539,8 @@ public class SetFeeTest extends AbstractJsonTest {
   }
 
   // The following tests pin the behavior documented on SetFee: each *Drops field has a pre-XRPFees @JsonAlias, and if
-  // a document carries both spellings (which xrpld never emits), the later key wins and no error is raised.
+  // a document carries both spellings (which xrpld never emits), the later key wins and the duplication itself raises
+  // no error.
 
   @Test
   public void baseFeeDropsWinsWhenItFollowsBaseFee() throws JsonProcessingException {
@@ -563,6 +564,29 @@ public class SetFeeTest extends AbstractJsonTest {
 
     SetFee setFee = (SetFee) objectMapper.readValue(json, Transaction.class);
     assertThat(setFee.baseFeeDrops()).isEqualTo(XrpCurrencyAmount.ofDrops(255));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    // A malformed BaseFee (not hex), in the losing and then the winning position.
+    "\"BaseFee\":\"zz\",\"BaseFeeDrops\":\"10\",\"ReserveBaseDrops\":\"10000000\"," +
+      "\"ReserveIncrementDrops\":\"2000000\"",
+    "\"BaseFeeDrops\":\"10\",\"BaseFee\":\"zz\",\"ReserveBaseDrops\":\"10000000\"," +
+      "\"ReserveIncrementDrops\":\"2000000\"",
+    // A malformed BaseFeeDrops (not decimal drops) that a later BaseFee would otherwise replace.
+    "\"BaseFeeDrops\":\"zz\",\"BaseFee\":\"ff\",\"ReserveBaseDrops\":\"10000000\"," +
+      "\"ReserveIncrementDrops\":\"2000000\"",
+    // A malformed ReserveBase that a later ReserveBaseDrops would otherwise replace.
+    "\"BaseFeeDrops\":\"10\",\"ReserveBase\":\"zz\",\"ReserveBaseDrops\":\"10000000\"," +
+      "\"ReserveIncrementDrops\":\"2000000\"",
+    // A malformed ReserveIncrement that a later ReserveIncrementDrops would otherwise replace.
+    "\"BaseFeeDrops\":\"10\",\"ReserveBaseDrops\":\"10000000\",\"ReserveIncrement\":\"zz\"," +
+      "\"ReserveIncrementDrops\":\"2000000\""
+  })
+  public void malformedValueIsRejectedEvenWhenTheOtherSpellingWouldWin(String feeFields) {
+    // Each value is parsed as it is read, so a malformed value fails the parse whichever key would have won.
+    assertThatThrownBy(() -> objectMapper.readValue(setFeeJson(feeFields), Transaction.class))
+      .isInstanceOf(MismatchedInputException.class);
   }
 
   @Test

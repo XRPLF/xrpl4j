@@ -47,8 +47,10 @@ import java.util.Optional;
  * <p>xrpld never emits both spellings of a field in one {@link SetFee}: it now requires the three {@code *Drops}
  * fields and rejects any of {@code BaseFee}, {@code ReferenceFeeUnits}, {@code ReserveBase} and
  * {@code ReserveIncrement}, and before {@code XRPFees} was enabled it required the reverse. This class does not
- * enforce that. If a JSON document carries both spellings of a field, no error is raised and the key that appears
- * later in the document wins.</p>
+ * enforce that. If a JSON document carries both spellings of a field, the duplication itself raises no error and the
+ * key that appears later in the document wins. Each value is still parsed as it is read, so a malformed value under
+ * either spelling (for example, a {@code BaseFee} that is not a hex string or that exceeds the maximum number of
+ * drops) is rejected even when the other spelling appears later and would otherwise win.</p>
  *
  * <p>Serialization always writes the {@code *Drops} names, so a pre-{@code XRPFees} {@link SetFee} does not serialize
  * back to its original JSON: {@code BaseFee}, {@code ReserveBase} and {@code ReserveIncrement} are written as
@@ -95,8 +97,9 @@ public interface SetFee extends Transaction {
    *
    * <p>The {@code BaseFee} alias is intentional. {@code BaseFee} is parsed as a hex string, whereas
    * {@code BaseFeeDrops} is parsed as decimal drops. If a JSON document carries both {@code BaseFeeDrops} and
-   * {@code BaseFee}, the key that appears later in the document wins. This field is always serialized as
-   * {@code BaseFeeDrops}.</p>
+   * {@code BaseFee}, the key that appears later in the document wins, but {@link BaseFeeDropsDeserializer} still
+   * parses each value as it is read, so a malformed value under either key is rejected even when the other key would
+   * win. This field is always serialized as {@code BaseFeeDrops}.</p>
    *
    * @return An {@link XrpCurrencyAmount}.
    */

@@ -330,7 +330,7 @@ public class TransactionResultJsonTests extends AbstractJsonTest {
     );
 
     assertThat(result.metadata()).isPresent();
-    assertThat(result.metadata().get().transactionResult()).isEqualTo("tecNO_DST");
+    assertThat(result.metadata().get().transactionResult()).isEqualTo(TransactionResultCodes.TEC_NO_DST);
 
     JsonNode reserialized = objectMapper.readTree(objectMapper.writeValueAsString(result));
     assertThat(reserialized.has("meta")).isTrue();

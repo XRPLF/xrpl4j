@@ -63,8 +63,9 @@ public class AccountTransactionsTransactionDeserializer extends StdDeserializer<
     ObjectMapper objectMapper = (ObjectMapper) jsonParser.getCodec();
     ObjectNode node = objectMapper.readTree(jsonParser);
 
-    long ledgerIndex = RequiredFields.require(jsonParser, node, "ledger_index", AccountTransactionsTransaction.class)
-      .asLong(-1L);
+    UnsignedInteger ledgerIndex = RequiredFields.requireUnsignedInteger(
+      jsonParser, node, "ledger_index", AccountTransactionsTransaction.class
+    );
     String hash = RequiredFields.require(jsonParser, node, "hash", AccountTransactionsTransaction.class).asText();
     Optional<UnsignedLong> closeDate = Optional.ofNullable(node.get("date"))
       .map(JsonNode::asLong)
@@ -78,7 +79,7 @@ public class AccountTransactionsTransactionDeserializer extends StdDeserializer<
 
     return AccountTransactionsTransaction.builder()
       .transaction(transaction)
-      .ledgerIndex(LedgerIndex.of(UnsignedInteger.valueOf(ledgerIndex)))
+      .ledgerIndex(LedgerIndex.of(ledgerIndex))
       .hash(Hash256.of(hash))
       .closeDate(closeDate)
       .build();

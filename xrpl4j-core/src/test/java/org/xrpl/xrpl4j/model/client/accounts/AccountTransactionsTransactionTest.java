@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.model.client.common.LedgerIndex;
 import org.xrpl.xrpl4j.model.jackson.ObjectMapperFactory;
 import org.xrpl.xrpl4j.model.transactions.Hash256;
@@ -81,6 +83,37 @@ class AccountTransactionsTransactionTest {
     ))
       .isInstanceOf(MismatchedInputException.class)
       .hasMessageContaining("Missing required field 'ledger_index'.");
+  }
+
+  @Test
+  void deserializeJsonWithNumericStringLedgerIndex() throws JsonProcessingException {
+    AccountTransactionsTransaction<?> transaction = objectMapper.readValue(
+      paymentJson("\"hash\": \"" + HASH + "\",", "\"ledger_index\": \"57112015\","),
+      AccountTransactionsTransaction.class
+    );
+
+    assertThat(transaction.ledgerIndex()).isEqualTo(LedgerIndex.of(UnsignedInteger.valueOf(57112015)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\"validated\"", "-1", "4294967296", "1.5", "true", "{}", "\"\""})
+  void deserializeJsonWithInvalidLedgerIndex(final String ledgerIndex) {
+    assertThatThrownBy(() -> objectMapper.readValue(
+      paymentJson("\"hash\": \"" + HASH + "\",", "\"ledger_index\": " + ledgerIndex + ","),
+      AccountTransactionsTransaction.class
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Field 'ledger_index' must be an unsigned 32-bit integer");
+  }
+
+  @Test
+  void deserializeJsonWithMissingTransactionType() {
+    String json = "{\"hash\": \"" + HASH + "\", \"ledger_index\": 57112015, " +
+      "\"Account\": \"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(json, AccountTransactionsTransaction.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'TransactionType'.");
   }
 
   /**

@@ -29,9 +29,12 @@ import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.crypto.signing.Signature;
 import org.xrpl.xrpl4j.model.AbstractJsonTest;
+import org.xrpl.xrpl4j.model.client.common.LedgerIndex;
 import org.xrpl.xrpl4j.model.flags.PaymentFlags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 import org.xrpl.xrpl4j.model.transactions.Address;
@@ -50,6 +53,9 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 
 public class TransactionResultJsonTests extends AbstractJsonTest {
+
+  private static final String HASH_FIELD =
+    "\"hash\": \"E939C30F233E3E6B0A9F829BDDA258CB9DA38D11C0F66C7D60E38B9D9FA987B8\",";
 
   @Test
   public void testPaymentTransactionResultJson() throws JsonProcessingException, JSONException {
@@ -289,14 +295,46 @@ public class TransactionResultJsonTests extends AbstractJsonTest {
       .hasMessageContaining("Missing required field 'hash'.");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"\"validated\"", "-1", "4294967296", "1.5", "true"})
+  public void testTransactionResultJsonWithInvalidLedgerIndex(final String ledgerIndex) {
+    assertThatThrownBy(() -> objectMapper.readValue(
+      paymentResultJson(HASH_FIELD + "\"ledger_index\": " + ledgerIndex + ","),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Field 'ledger_index' must be an unsigned 32-bit integer");
+  }
+
+  @Test
+  public void testTransactionResultJsonWithNumericStringLedgerIndex() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(HASH_FIELD + "\"ledger_index\": \"57112015\","),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.ledgerIndex()).hasValue(LedgerIndex.of(UnsignedInteger.valueOf(57112015)));
+  }
+
+  @Test
+  public void testTransactionResultJsonWithNullLedgerIndex() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(HASH_FIELD + "\"ledger_index\": null,"),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.ledgerIndex()).isEmpty();
+  }
+
   /**
    * Builds the JSON for an otherwise valid Payment {@link TransactionResult}.
    *
-   * @param hashField The JSON for the {@code hash} field including a trailing comma, or an empty string to omit it.
+   * @param extraFields The JSON for the {@code hash} field (and any other result-level fields), each including a
+   *                    trailing comma, or an empty string to omit them.
    *
    * @return A JSON {@link String}.
    */
-  private static String paymentResultJson(final String hashField) {
+  private static String paymentResultJson(final String extraFields) {
     return "{" +
       "\"Account\": \"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"," +
       "\"Amount\": \"1000000000\"," +
@@ -305,7 +343,7 @@ public class TransactionResultJsonTests extends AbstractJsonTest {
       "\"Flags\": 2147483648," +
       "\"Sequence\": 2062126," +
       "\"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
-      hashField +
+      extraFields +
       "\"TransactionType\": \"Payment\"" +
       "}";
   }

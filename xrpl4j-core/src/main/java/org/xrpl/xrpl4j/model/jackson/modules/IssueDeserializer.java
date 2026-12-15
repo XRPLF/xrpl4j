@@ -51,16 +51,16 @@ public class IssueDeserializer extends StdDeserializer<Issue> {
     JsonNode node = jsonParser.getCodec().readTree(jsonParser);
 
     if (node.has("mpt_issuance_id")) {
-      String mptIssuanceId = node.get("mpt_issuance_id").asText();
+      String mptIssuanceId = RequiredFields.require(jsonParser, node, "mpt_issuance_id", Issue.class).asText();
       return MptIssue.builder()
         .mptIssuanceId(MpTokenIssuanceId.of(mptIssuanceId))
         .build();
     } else if (node.has("currency")) {
-      String currency = node.get("currency").asText();
+      String currency = RequiredFields.require(jsonParser, node, "currency", Issue.class).asText();
       if ("XRP".equals(currency)) {
         return XrpIssue.XRP;
       }
-      String issuer = node.get("issuer").asText();
+      String issuer = RequiredFields.require(jsonParser, node, "issuer", Issue.class).asText();
       return IouIssue.builder()
         .currency(currency)
         .issuer(Address.of(issuer))

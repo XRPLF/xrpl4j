@@ -23,8 +23,8 @@
 
 ## Pull requests
 
-- Do not merge or approve a pull request. Leave it in a state where a maintainer can merge it, and
-  say what is left for them to do (approve, resolve a thread, merge).
+- Merging a pull request to `main` is acceptable when CI is green, at least one reviewer other than
+  the author has approved, and the user has said to merge it.
 - Do not resolve review threads written by humans; reply and leave them open. Threads opened by a
   review bot may be resolved after replying with what was done or why no change is needed.
 - Branch protection on `main` requires one approval given after the last push, every review thread

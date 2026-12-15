@@ -33,10 +33,8 @@ public interface MetaLedgerEntryType {
   MetaLedgerEntryType AMM = MetaLedgerEntryType.of("AMM");
   MetaLedgerEntryType PERMISSIONED_DOMAIN = MetaLedgerEntryType.of("PermissionedDomain");
 
-  @Beta
   MetaLedgerEntryType DID = MetaLedgerEntryType.of("DID");
 
-  @Beta
   MetaLedgerEntryType ORACLE = MetaLedgerEntryType.of("Oracle");
 
   MetaLedgerEntryType MP_TOKEN_ISSUANCE = MetaLedgerEntryType.of("MPTokenIssuance");

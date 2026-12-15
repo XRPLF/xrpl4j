@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.google.common.annotations.Beta;
 import com.google.common.primitives.UnsignedInteger;
 import org.immutables.value.Value;
 import org.immutables.value.Value.Immutable;
@@ -16,7 +15,6 @@ import java.util.Optional;
 /**
  * Creates a new Oracle ledger entry or updates the fields of an existing one, using the Oracle ID.
  */
-@Beta
 @Immutable
 @JsonSerialize(as = ImmutableOracleSet.class)
 @JsonDeserialize(as = ImmutableOracleSet.class)

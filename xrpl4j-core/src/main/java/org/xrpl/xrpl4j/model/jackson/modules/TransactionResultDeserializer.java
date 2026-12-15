@@ -85,7 +85,9 @@ public class TransactionResultDeserializer<T extends Transaction> extends StdDes
 
     JavaType javaType = objectMapper.getTypeFactory().constructType(new TypeReference<T>() {
     });
-    T transaction = objectMapper.convertValue(objectNode, javaType);
+    // treeToValue (rather than convertValue) so that a malformed transaction surfaces as a JsonProcessingException
+    // instead of being wrapped in an IllegalArgumentException.
+    T transaction = objectMapper.treeToValue(objectNode, javaType);
 
     return TransactionResult.<T>builder()
       .transaction(transaction)

@@ -327,6 +327,18 @@ public class TransactionResultJsonTests extends AbstractJsonTest {
     assertThat(result.ledgerIndex()).isEmpty();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"", ", \"TransactionType\": null"})
+  public void testTransactionResultJsonWithMissingOrNullTransactionType(final String transactionTypeField) {
+    String json = "{" + HASH_FIELD + "\"Account\": \"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"" + transactionTypeField + "}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(
+      json, objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'TransactionType'.");
+  }
+
   /**
    * Builds the JSON for an otherwise valid Payment {@link TransactionResult}.
    *

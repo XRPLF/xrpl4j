@@ -24,6 +24,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.TextNode;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.primitives.UnsignedLong;
 import org.xrpl.xrpl4j.codec.addresses.ByteUtils;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByte;
@@ -122,7 +123,7 @@ class AmountType extends SerializedType<AmountType> {
         exponent > MAX_IOU_EXPONENT ||
         exponent < MIN_IOU_EXPONENT
       ) {
-        throw new Error("Decimal precision out of range");
+        throw new IllegalArgumentException("Decimal precision out of range");
       }
       verifyNoDecimal(decimal);
     }
@@ -135,11 +136,12 @@ class AmountType extends SerializedType<AmountType> {
    *
    * @throws IllegalArgumentException if invalid amount
    */
-  private static void verifyNoDecimal(BigDecimal decimal) {
+  @VisibleForTesting
+  static void verifyNoDecimal(BigDecimal decimal) {
     BigDecimal exponent = new BigDecimal("1e" + -(MathUtils.getExponent(decimal) - 15));
     String integerNumberString = decimal.multiply(exponent).toPlainString();
     if (integerNumberString.indexOf(".") > 0) {
-      throw new Error("Decimal place found in integerNumberString");
+      throw new IllegalArgumentException("Decimal place found in integerNumberString");
     }
   }
 

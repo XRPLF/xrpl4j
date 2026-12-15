@@ -21,16 +21,19 @@ package org.xrpl.xrpl4j.codec.binary.types;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.google.common.base.Strings;
 import com.google.common.primitives.UnsignedLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.provider.Arguments;
 import org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.stream.Stream;
 
 /**
@@ -58,6 +61,47 @@ class AmountTypeTest extends BaseSerializerTypeTest {
     // Negative
     assertThat(codec.fromHex("0000000000000064").toJson().asText()).isEqualTo("-100");
     assertThat(codec.fromHex("016345785D8A0000").toJson().asText()).isEqualTo("-100000000000000000");
+  }
+
+  @Test
+  void decodeIouAmountWithExponentOutOfRangeThrows() {
+    String hex = "FFC0000000000001" + Strings.repeat("00", 40);
+    assertThatThrownBy(() -> codec.fromHex(hex).toJson())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal precision out of range");
+  }
+
+  @Test
+  void decodeIouAmountWithExponentBelowRangeThrows() {
+    // A mantissa of 1 with the lowest encodable exponent, i.e. 1e-97.
+    String hex = "C000000000000001" + Strings.repeat("00", 40);
+    assertThatThrownBy(() -> codec.fromHex(hex).toJson())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal precision out of range");
+  }
+
+  @Test
+  void decodeIouAmountWithSeventeenDigitMantissaThrows() {
+    // The largest 54-bit mantissa (18014398509481983, 17 digits) with an exponent of 0.
+    String hex = "D87FFFFFFFFFFFFF" + Strings.repeat("00", 40);
+    assertThatThrownBy(() -> codec.fromHex(hex).toJson())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal precision out of range");
+  }
+
+  @Test
+  void verifyNoDecimalRejectsMoreThanSixteenDigits() {
+    // Not reachable through decoding, because the precision check in assertIouIsValid rejects such a value first.
+    assertThatThrownBy(() -> AmountType.verifyNoDecimal(new BigDecimal("18014398509481983")))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Decimal place found in integerNumberString");
+  }
+
+  @Test
+  void verifyNoDecimalAcceptsSixteenDigits() {
+    assertThatCode(() -> AmountType.verifyNoDecimal(new BigDecimal("1234567890123456"))).doesNotThrowAnyException();
+    assertThatCode(() -> AmountType.verifyNoDecimal(new BigDecimal("1.234567890123456e-80")))
+      .doesNotThrowAnyException();
   }
 
   @Test

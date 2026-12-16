@@ -28,7 +28,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.Sets;
-import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.xrpl.xrpl4j.model.client.common.LedgerIndex;
 import org.xrpl.xrpl4j.model.client.transactions.TransactionResult;
@@ -66,10 +65,14 @@ public class TransactionResultDeserializer<T extends Transaction> extends StdDes
     ObjectMapper objectMapper = (ObjectMapper) jsonParser.getCodec();
     ObjectNode objectNode = objectMapper.readTree(jsonParser);
 
-    LedgerIndex ledgerIndex = objectNode.has("ledger_index") ?
-        LedgerIndex.of(UnsignedInteger.valueOf(objectNode.get("ledger_index").asInt())) :
-        null;
-    Hash256 hash = Hash256.of(objectNode.get("hash").asText());
+    LedgerIndex ledgerIndex = objectNode.hasNonNull("ledger_index") ?
+      LedgerIndex.of(
+        RequiredFields.requireUnsignedInteger(jsonParser, objectNode, "ledger_index", TransactionResult.class)
+      ) :
+      null;
+    Hash256 hash = Hash256.of(
+      RequiredFields.require(jsonParser, objectNode, "hash", TransactionResult.class).asText()
+    );
     String status = objectNode.has("status") ? objectNode.get("status").asText() : null;
     boolean validated = objectNode.has("validated") && objectNode.get("validated").asBoolean();
     Optional<TransactionMetadata> metadata = getTransactionMetadata(objectMapper, objectNode);
@@ -82,7 +85,9 @@ public class TransactionResultDeserializer<T extends Transaction> extends StdDes
 
     JavaType javaType = objectMapper.getTypeFactory().constructType(new TypeReference<T>() {
     });
-    T transaction = objectMapper.convertValue(objectNode, javaType);
+    // treeToValue (rather than convertValue) so that a malformed transaction surfaces as a JsonProcessingException
+    // instead of being wrapped in an IllegalArgumentException.
+    T transaction = objectMapper.treeToValue(objectNode, javaType);
 
     return TransactionResult.<T>builder()
       .transaction(transaction)

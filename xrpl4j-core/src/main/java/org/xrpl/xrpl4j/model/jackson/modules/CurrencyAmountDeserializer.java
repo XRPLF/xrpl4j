@@ -71,7 +71,7 @@ public class CurrencyAmountDeserializer extends StdDeserializer<CurrencyAmount> 
         );
       }
       if (node.has("mpt_issuance_id")) {
-        String mptIssuanceId = node.get("mpt_issuance_id").asText();
+        String mptIssuanceId = requiredText(deserializationContext, node, "mpt_issuance_id");
         String value = requiredText(deserializationContext, node, "value");
         return MptCurrencyAmount.builder()
           .mptIssuanceId(MpTokenIssuanceId.of(mptIssuanceId))

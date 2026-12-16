@@ -49,7 +49,9 @@ public class TransactionDeserializer extends StdDeserializer<Transaction> {
     final ObjectMapper objectMapper = (ObjectMapper) jsonParser.getCodec();
     final ObjectNode objectNode = objectMapper.readTree(jsonParser);
 
-    TransactionType transactionType = TransactionType.forValue(objectNode.get("TransactionType").asText());
+    TransactionType transactionType = TransactionType.forValue(
+      RequiredFields.require(jsonParser, objectNode, "TransactionType", Transaction.class).asText()
+    );
     final Class<? extends Transaction> transactionTypeClass = Transaction.typeMap.inverse().get(transactionType);
 
     // Fixes #590 by removing the `Account` property from any incoming `UnlModify` JSON about to be deserialized. 

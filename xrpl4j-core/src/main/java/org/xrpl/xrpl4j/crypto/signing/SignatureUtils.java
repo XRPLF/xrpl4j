@@ -27,7 +27,6 @@ import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.binary.XrplBinaryCodec;
 import org.xrpl.xrpl4j.model.client.channels.UnsignedClaim;
 import org.xrpl.xrpl4j.model.jackson.ObjectMapperFactory;
-import org.xrpl.xrpl4j.model.ledger.Attestation;
 import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.Batch;
 import org.xrpl.xrpl4j.model.transactions.LoanSet;
@@ -100,30 +99,6 @@ public class SignatureUtils {
       final String unsignedJson = objectMapper.writeValueAsString(unsignedClaim);
       // Note `encodeForSigningClaim` creates a special binary encoding
       final String unsignedBinaryHex = binaryCodec.encodeForSigningClaim(unsignedJson);
-      return UnsignedByteArray.fromHex(unsignedBinaryHex);
-    } catch (JsonProcessingException e) {
-      throw new RuntimeException(e.getMessage(), e);
-    }
-  }
-
-  /**
-   * Helper method to convert an {@link Attestation} into bytes that can be used directly for signing.
-   *
-   * <p>This method will be marked {@link Beta} until the featureXChainBridge amendment is enabled on mainnet. Its API
-   * is subject to change.</p>
-   *
-   * @param attestation An {@link Attestation} to be signed.
-   *
-   * @return An {@link UnsignedByteArray}.
-   */
-  @Beta
-  public UnsignedByteArray toSignableBytes(final Attestation attestation) {
-    Objects.requireNonNull(attestation);
-    try {
-      // Note: Even though this implementation appears to match `toSignableBytes(Transaction)`, an `Attestation` is not
-      // a transaction, which is why this method is required.
-      final String unsignedJson = objectMapper.writeValueAsString(attestation);
-      final String unsignedBinaryHex = binaryCodec.encode(unsignedJson);
       return UnsignedByteArray.fromHex(unsignedBinaryHex);
     } catch (JsonProcessingException e) {
       throw new RuntimeException(e.getMessage(), e);

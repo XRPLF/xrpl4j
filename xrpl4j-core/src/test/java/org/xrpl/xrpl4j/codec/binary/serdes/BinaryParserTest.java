@@ -102,6 +102,34 @@ class BinaryParserTest {
   }
 
   @Test
+  void readFieldHeaderRejectsExtendedTypeCodeBelowSixteen() {
+    assertThatThrownBy(() -> new BinaryParser("0105").readFieldHeader())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Cannot read FieldOrdinal, type_code out of range");
+  }
+
+  @Test
+  void readFieldHeaderRejectsExtendedFieldCodeBelowSixteen() {
+    assertThatThrownBy(() -> new BinaryParser("1005").readFieldHeader())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Cannot read FieldOrdinal, field_code out of range");
+  }
+
+  @Test
+  void readFieldHeaderRejectsExtendedTypeCodeOfZero() {
+    assertThatThrownBy(() -> new BinaryParser("0100").readFieldHeader())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Cannot read FieldOrdinal, type_code out of range");
+  }
+
+  @Test
+  void readFieldHeaderRejectsExtendedFieldCodeOfZero() {
+    assertThatThrownBy(() -> new BinaryParser("1000").readFieldHeader())
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Cannot read FieldOrdinal, field_code out of range");
+  }
+
+  @Test
   void readFailsFastOnTruncatedInputAndNamesTheShortfall() {
     BinaryParser parser = new BinaryParser("C1FF" + Strings.repeat("00", 10));
     assertThat(parser.readVariableLengthLength()).isEqualTo(448);
@@ -354,6 +382,53 @@ class BinaryParserTest {
     assertThat(parser.read(length).hexValue()).as("payload for %d", length).isEqualTo(expectedPayloadHex);
     assertThat(parser.readUInt8().intValue()).as("cursor must land on the sentinel for %d", length).isEqualTo(0x5A);
     assertThat(parser.hasMore()).as("nothing after the sentinel for %d", length).isFalse();
+  }
+
+  @Test
+  void readRejectsCharactersThatUpperCaseToHex() {
+    // U+FB00 (LATIN SMALL LIGATURE FF) upper-cases to "FF". Two of them fill one byte's worth of characters, and must
+    // not be read as the two bytes 0xFFFF.
+    final String ligature = "\uFB00"; // <-- LATIN SMALL LIGATURE FF
+    BinaryParser parser = new BinaryParser(ligature + ligature + "00");
+    assertThatThrownBy(() -> parser.read(1)).isInstanceOf(NumberFormatException.class);
+  }
+
+  @Test
+  void readOfZeroBytesReturnsEmptyAndDoesNotMoveCursor() {
+    BinaryParser parser = new BinaryParser("AB");
+    assertThat(parser.read(0).length()).isZero();
+    assertThat(parser.read(1).hexValue()).isEqualTo("AB");
+
+    // Still empty, not an exception, with the cursor at the end of the buffer.
+    assertThat(parser.read(0).length()).isZero();
+  }
+
+  @Test
+  void readNegativeThrowsAndLeavesCursorUnchanged() {
+    BinaryParser parser = new BinaryParser("0011");
+    parser.skip(1);
+    assertThatThrownBy(() -> parser.read(-1))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("bytesToRead must not be negative, but was -1");
+    assertThat(parser.read(1).hexValue()).isEqualTo("11");
+
+    // The same at the end of the buffer.
+    assertThatThrownBy(() -> parser.read(-1)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void readNeverReturnsMoreBytesThanRequested() {
+    BinaryParser parser = new BinaryParser("ffFF00");
+    assertThat(parser.read(2).length()).isEqualTo(2);
+    assertThat(parser.read(1).hexValue()).isEqualTo("00");
+  }
+
+  @Test
+  void peekRejectsNonAsciiDigits() {
+    // FULLWIDTH LATIN CAPITAL LETTER A is a hex digit per Character.digit, but is not ASCII hex.
+    final String fullwidthA = "\uFF21"; // <-- FULLWIDTH LATIN CAPITAL LETTER A
+    assertThatThrownBy(() -> new BinaryParser(fullwidthA + fullwidthA).peek())
+      .isInstanceOf(NumberFormatException.class);
   }
 
   private static byte[] randomBytes(int length) {

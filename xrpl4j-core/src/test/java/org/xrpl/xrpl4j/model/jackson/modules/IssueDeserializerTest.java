@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.model.jackson.ObjectMapperFactory;
@@ -82,6 +83,38 @@ class IssueDeserializerTest {
     assertThatThrownBy(() -> objectMapper.readValue(json, Issue.class))
       .isInstanceOf(JsonProcessingException.class)
       .hasMessageContaining("Cannot deserialize Issue");
+  }
+
+  @Test
+  void deserializeIouIssueWithMissingIssuerThrows() {
+    String json = "{\"currency\":\"USD\"}";
+    assertThatThrownBy(() -> objectMapper.readValue(json, Issue.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'issuer'.");
+  }
+
+  @Test
+  void deserializeIouIssueWithNullIssuerThrows() {
+    String json = "{\"currency\":\"USD\",\"issuer\":null}";
+    assertThatThrownBy(() -> objectMapper.readValue(json, Issue.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'issuer'.");
+  }
+
+  @Test
+  void deserializeIssueWithNullCurrencyThrows() {
+    String json = "{\"currency\":null,\"issuer\":\"rP9jPyP5kyvFRb6ZiRghAGw5u8SGAmU4bd\"}";
+    assertThatThrownBy(() -> objectMapper.readValue(json, Issue.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'currency'.");
+  }
+
+  @Test
+  void deserializeMptIssueWithNullIssuanceIdThrows() {
+    String json = "{\"mpt_issuance_id\":null}";
+    assertThatThrownBy(() -> objectMapper.readValue(json, Issue.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'mpt_issuance_id'.");
   }
 
 }

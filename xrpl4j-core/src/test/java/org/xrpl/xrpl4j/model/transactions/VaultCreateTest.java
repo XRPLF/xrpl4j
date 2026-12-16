@@ -164,16 +164,34 @@ class VaultCreateTest {
       .hasMessage("RedemptionDate must be strictly after SubscriptionDate.");
   }
 
+  /**
+   * {@link VaultCreate#check()} deliberately does not enforce the numeric investment-period bounds, so that an
+   * already-released version of xrpl4j can still deserialize on-ledger transactions after xrpld changes them.
+   */
   @Test
-  void closedEndedVaultGapBelowMinimumNotAllowed() {
-    UnsignedLong tooSmallGap = VaultCreate.MIN_INVESTMENT_PERIOD_SECONDS.minus(UnsignedLong.ONE);
-    assertThatThrownBy(() -> baseBuilder()
+  void closedEndedVaultGapBelowMinimumStillBuilds() {
+    UnsignedLong belowMinimumGap = VaultCreate.MIN_INVESTMENT_PERIOD_SECONDS.minus(UnsignedLong.ONE);
+    VaultCreate vaultCreate = baseBuilder()
       .vaultKind(VaultKind.CLOSED_ENDED)
       .subscriptionDate(UnsignedLong.valueOf(1000))
-      .redemptionDate(UnsignedLong.valueOf(1000).plus(tooSmallGap))
-      .build()
-    ).isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("Investment period must be between MIN_INVESTMENT_PERIOD_SECONDS and MAX_INVESTMENT_PERIOD_SECONDS.");
+      .redemptionDate(UnsignedLong.valueOf(1000).plus(belowMinimumGap))
+      .build();
+
+    assertThat(vaultCreate.redemptionDate()).hasValue(UnsignedLong.valueOf(1000).plus(belowMinimumGap));
+  }
+
+  /**
+   * A one-second investment period is well below any bound xrpld has ever used, and must still deserialize.
+   */
+  @Test
+  void closedEndedVaultMinimalGapStillBuilds() {
+    VaultCreate vaultCreate = baseBuilder()
+      .vaultKind(VaultKind.CLOSED_ENDED)
+      .subscriptionDate(UnsignedLong.valueOf(1000))
+      .redemptionDate(UnsignedLong.valueOf(1001))
+      .build();
+
+    assertThat(vaultCreate.redemptionDate()).hasValue(UnsignedLong.valueOf(1001));
   }
 
   @Test
@@ -188,16 +206,20 @@ class VaultCreateTest {
       .hasValue(UnsignedLong.valueOf(1000).plus(VaultCreate.MAX_INVESTMENT_PERIOD_SECONDS));
   }
 
+  /**
+   * As with {@link #closedEndedVaultGapBelowMinimumStillBuilds()}, an above-maximum gap is left for xrpld to
+   * reject rather than being rejected locally.
+   */
   @Test
-  void closedEndedVaultGapAboveMaximumNotAllowed() {
-    UnsignedLong tooLargeGap = VaultCreate.MAX_INVESTMENT_PERIOD_SECONDS.plus(UnsignedLong.ONE);
-    assertThatThrownBy(() -> baseBuilder()
+  void closedEndedVaultGapAboveMaximumStillBuilds() {
+    UnsignedLong aboveMaximumGap = VaultCreate.MAX_INVESTMENT_PERIOD_SECONDS.plus(UnsignedLong.ONE);
+    VaultCreate vaultCreate = baseBuilder()
       .vaultKind(VaultKind.CLOSED_ENDED)
       .subscriptionDate(UnsignedLong.valueOf(1000))
-      .redemptionDate(UnsignedLong.valueOf(1000).plus(tooLargeGap))
-      .build()
-    ).isInstanceOf(IllegalArgumentException.class)
-      .hasMessage("Investment period must be between MIN_INVESTMENT_PERIOD_SECONDS and MAX_INVESTMENT_PERIOD_SECONDS.");
+      .redemptionDate(UnsignedLong.valueOf(1000).plus(aboveMaximumGap))
+      .build();
+
+    assertThat(vaultCreate.redemptionDate()).hasValue(UnsignedLong.valueOf(1000).plus(aboveMaximumGap));
   }
 
   /**

@@ -20,16 +20,22 @@ package org.xrpl.xrpl4j.model.client.transactions;
  * =========================LICENSE_END==================================
  */
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.crypto.signing.Signature;
 import org.xrpl.xrpl4j.model.AbstractJsonTest;
+import org.xrpl.xrpl4j.model.client.common.LedgerIndex;
 import org.xrpl.xrpl4j.model.flags.PaymentFlags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 import org.xrpl.xrpl4j.model.transactions.Address;
@@ -48,6 +54,9 @@ import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 
 public class TransactionResultJsonTests extends AbstractJsonTest {
+
+  private static final String HASH_FIELD =
+    "\"hash\": \"E939C30F233E3E6B0A9F829BDDA258CB9DA38D11C0F66C7D60E38B9D9FA987B8\",";
 
   @Test
   public void testPaymentTransactionResultJson() throws JsonProcessingException, JSONException {
@@ -265,5 +274,159 @@ public class TransactionResultJsonTests extends AbstractJsonTest {
       objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
     );
     assertThat(deserialized).isEqualTo(paymentResult);
+  }
+
+  @Test
+  public void testTransactionResultJsonWithMissingHash() {
+    assertThatThrownBy(() -> objectMapper.readValue(
+      paymentResultJsonWithoutHash(""),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'hash'.");
+  }
+
+  @Test
+  public void testTransactionResultJsonWithNullHash() {
+    assertThatThrownBy(() -> objectMapper.readValue(
+      paymentResultJsonWithoutHash("\"hash\": null,"),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'hash'.");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"\"validated\"", "-1", "4294967296", "1.5", "true"})
+  public void testTransactionResultJsonWithInvalidLedgerIndex(final String ledgerIndex) {
+    assertThatThrownBy(() -> objectMapper.readValue(
+      paymentResultJsonWithoutHash(HASH_FIELD + "\"ledger_index\": " + ledgerIndex + ","),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Field 'ledger_index' must be an unsigned 32-bit integer");
+  }
+
+  @Test
+  public void testTransactionResultJsonWithNumericStringLedgerIndex() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJsonWithoutHash(HASH_FIELD + "\"ledger_index\": \"57112015\","),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.ledgerIndex()).hasValue(LedgerIndex.of(UnsignedInteger.valueOf(57112015)));
+  }
+
+  @Test
+  public void testTransactionResultJsonWithNullLedgerIndex() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJsonWithoutHash(HASH_FIELD + "\"ledger_index\": null,"),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.ledgerIndex()).isEmpty();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"", ", \"TransactionType\": null"})
+  public void testTransactionResultJsonWithMissingOrNullTransactionType(final String transactionTypeField) {
+    String json = "{" + HASH_FIELD + "\"Account\": \"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"" + transactionTypeField + "}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(
+      json, objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    ))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'TransactionType'.");
+  }
+
+  /**
+   * Builds the JSON for an otherwise valid Payment {@link TransactionResult}.
+   *
+   * @param extraFields The JSON for the {@code hash} field (and any other result-level fields), each including a
+   *                    trailing comma, or an empty string to omit them.
+   *
+   * @return A JSON {@link String}.
+   */
+  private static String paymentResultJsonWithoutHash(final String extraFields) {
+    return "{" +
+      "\"Account\": \"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"," +
+      "\"Amount\": \"1000000000\"," +
+      "\"Destination\": \"r3ubyDp4gPGKH5bJx9KMmzpTSTW7EtRixS\"," +
+      "\"Fee\": \"12\"," +
+      "\"Flags\": 2147483648," +
+      "\"Sequence\": 2062126," +
+      "\"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
+      extraFields +
+      "\"TransactionType\": \"Payment\"" +
+      "}";
+  }
+
+  /**
+   * Builds a {@link TransactionResult} JSON document whose transaction fields are followed by the supplied members.
+   *
+   * @param metadataFields Comma-separated JSON members to append, written in the order given.
+   *
+   * @return A JSON {@link String}.
+   */
+  private static String paymentResultJson(String metadataFields) {
+    return "{" +
+      "\"Account\":\"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\"," +
+      "\"Amount\":\"1000000000\"," +
+      "\"Destination\":\"r3ubyDp4gPGKH5bJx9KMmzpTSTW7EtRixS\"," +
+      "\"Fee\":\"12\"," +
+      "\"Sequence\":2062126," +
+      "\"SigningPubKey\":\"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
+      "\"TransactionType\":\"Payment\"," +
+      "\"hash\":\"E939C30F233E3E6B0A9F829BDDA258CB9DA38D11C0F66C7D60E38B9D9FA987B8\"," +
+      metadataFields + "}";
+  }
+
+  // The following tests pin the behavior documented on TransactionResult#metadata(): both `meta` and `metaData` are
+  // accepted, `meta` takes precedence regardless of key order when both are present, and `meta` is what is written.
+
+  private static final String META_SUCCESS =
+    "\"meta\":{\"TransactionIndex\":1,\"TransactionResult\":\"tesSUCCESS\"}";
+  private static final String META_DATA_FAILURE =
+    "\"metaData\":{\"TransactionIndex\":2,\"TransactionResult\":\"tecNO_DST\"}";
+
+  @Test
+  public void metaTakesPrecedenceWhenItFollowsMetaData() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(META_DATA_FAILURE + "," + META_SUCCESS),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.metadata()).isPresent();
+    assertThat(result.metadata().get().transactionResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
+    assertThat(result.metadata().get().transactionIndex()).isEqualTo(UnsignedInteger.ONE);
+    assertThat(result.transaction().unknownFields().isEmpty()).isTrue();
+  }
+
+  @Test
+  public void metaTakesPrecedenceWhenItPrecedesMetaData() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(META_SUCCESS + "," + META_DATA_FAILURE),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.metadata()).isPresent();
+    assertThat(result.metadata().get().transactionResult()).isEqualTo(TransactionResultCodes.TES_SUCCESS);
+    assertThat(result.metadata().get().transactionIndex()).isEqualTo(UnsignedInteger.ONE);
+    assertThat(result.transaction().unknownFields().isEmpty()).isTrue();
+  }
+
+  @Test
+  public void metaDataOnlyIsAcceptedAndSerializesAsMeta() throws JsonProcessingException {
+    TransactionResult<Payment> result = objectMapper.readValue(
+      paymentResultJson(META_DATA_FAILURE),
+      objectMapper.getTypeFactory().constructParametricType(TransactionResult.class, Payment.class)
+    );
+
+    assertThat(result.metadata()).isPresent();
+    assertThat(result.metadata().get().transactionResult()).isEqualTo(TransactionResultCodes.TEC_NO_DST);
+
+    JsonNode reserialized = objectMapper.readTree(objectMapper.writeValueAsString(result));
+    assertThat(reserialized.has("meta")).isTrue();
+    assertThat(reserialized.has("metaData")).isFalse();
   }
 }

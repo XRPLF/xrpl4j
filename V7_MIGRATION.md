@@ -48,8 +48,26 @@ Version 7.0.0 introduces several breaking changes:
     throwing, and accepts only the canonical DER encoding of a signature.
 19. **Deprecated `Secp256k1.EC_PARAMETERS` and `Secp256k1.EC_DOMAIN_PARAMETERS` removed** — use `BcKeyUtils.PARAMS`,
     whose curve is BouncyCastle's fixed-limb `SecP256K1Curve` rather than the generic `ECCurve.Fp`.
-21. **`SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`** — the accessor and its builder method
+20. **XChainBridge support removed** — the XChain transactions, ledger objects, flags, wrappers and attestation
+    signing methods are gone, because xrpld removed the `XChainBridge` amendment.
+21. **`UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs** — `slice()` returns an independent
+    copy instead of a live view, `new UnsignedByteArray(List)` copies the list instead of wrapping it, and
+    `getUnsignedBytes()` returns a read-only view.
+22. **Hex parsing accepts only ASCII hex digits** — `UnsignedByte.of(String)`, `UnsignedByteArray.fromHex()`,
+    `ByteUtils.parse()` and `BinaryParser` throw `NumberFormatException` for any character outside `0-9`, `a-f` and
+    `A-F`.
+23. **`BcSignatureService` takes signer `Supplier`s instead of signer instances** — the constructor that accepted an
+    `Ed25519Signer` and an `ECDSASigner` is removed.
+24. **`BinaryParser.readFieldHeader()` and `AmountType` throw `IllegalArgumentException`** instead of `Error` on an
+    out-of-range field header and on an out-of-range IOU amount.
+25. **Binary codec accepts symbols in 3-character currency codes** — `CurrencyType` now allows the symbols
+    `<>(){}[]|?!@#$%^&*` that xrpld allows, so a code such as `$$$` encodes and decodes as 3 characters instead of hex.
+26. **`SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`** — the accessor and its builder method
     are renamed to match `SubmitResult`; the JSON property is still `tx_json`.
+
+v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
+than breaking changes, and are described in
+[New in v7.0.0: Single Asset Vault and Lending Protocol V1.1](#new-in-v700-single-asset-vault-and-lending-protocol-v11).
 
 ## Breaking Changes
 
@@ -611,6 +629,9 @@ This is the same exception type that `BinaryParser` throws for the malformed VL 
 A side effect of folding the two checks into one: `read(0)` at the end of the buffer (or on an empty
 buffer) used to throw `IndexOutOfBoundsException` and now returns an empty `UnsignedByteArray`.
 
+`read()` with a negative `bytesToRead` used to return an empty `UnsignedByteArray` without moving the cursor. It now
+throws `IllegalArgumentException`, as `skip()` does for a negative argument (see section 16).
+
 A read that fails the check also leaves the cursor where it was. Previously, a read that overran the
 remaining input moved the cursor past every byte that was left before it threw, so after
 `new BinaryParser("00").read(2)` throws, `hasMore()` now returns `true` where it used to return `false`.
@@ -847,7 +868,221 @@ ECPoint imported = BcKeyUtils.PARAMS.getCurve().importPoint(otherPoint);
 ECPoint sum = BcKeyUtils.PARAMS.getG().multiply(k).add(imported);
 ```
 
-### 21. `SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`
+### 20. XChainBridge support removed
+
+xrpld removed the `XChainBridge` amendment ([XRPLF/rippled#8255](https://github.com/XRPLF/rippled/pull/8255)). It was
+never enabled on Mainnet, Testnet or Devnet. Most XChain types in xrpl4j were marked `@Beta`, but
+`XChainModifyBridgeFlags`, the codec's `XChainBridgeType`, and the `XChainClaimId` and `XChainCount` Jackson serializers
+were not. The following are removed:
+
+- Transactions `XChainAccountCreateCommit`, `XChainAddAccountCreateAttestation`, `XChainAddClaimAttestation`,
+  `XChainClaim`, `XChainCommit`, `XChainCreateBridge`, `XChainCreateClaimId` and `XChainModifyBridge`, their
+  `TransactionType` constants, and `XChainModifyBridgeFlags`.
+- Ledger objects `BridgeObject`, `XChainOwnedClaimIdObject` and `XChainOwnedCreateAccountClaimIdObject`, their
+  `LedgerEntryType` and `MetaLedgerEntryType` constants, and their `Meta*` counterparts.
+- In `model.ledger`: `Attestation`, `AttestationClaim` and `AttestationCreateAccount`; and `XChainClaimAttestation`,
+  `XChainClaimProofSig`, `XChainCreateAccountAttestation` and `XChainCreateAccountProofSig` with their `Meta*`
+  counterparts.
+- `XChainBridge`, `XChainClaimId` and `XChainCount` in `model.transactions`, and the `XChainClaimIdSerializer`,
+  `XChainClaimIdDeserializer`, `XChainCountSerializer` and `XChainCountDeserializer` Jackson modules.
+- The codec's `XChainBridge` JSON type and `XChainBridgeType`.
+- `LedgerEntryRequestParams.bridge(...)`, `bridgeAccount()` and `bridge()`.
+- `TransactionSigner.sign(P, Attestation)` and `SignatureUtils.toSignableBytes(Attestation)`.
+
+Two behaviours change:
+
+- `LedgerEntryType.forValue()` throws `IllegalArgumentException` for `"Bridge"`, `"XChainOwnedClaimID"` and
+  `"XChainOwnedCreateAccountClaimID"`.
+- These ledger entries now deserialize as `UnknownLedgerObject` from `account_objects` and `ledger_entry`.
+
+**Migration:** delete code that uses these types. A custom `TransactionSigner` or `SignatureService` implementation must
+also delete its `sign(P, Attestation)` override, since the interface no longer declares it.
+
+### 21. `UnsignedByteArray` no longer shares `UnsignedByte` instances with its inputs
+
+`UnsignedByte` is mutable: `destroy()` zeroes it. `UnsignedByteArray` used to store the `UnsignedByte` instances it was
+given, so destroying one array could zero bytes that another array, or a shared constant such as
+`PrivateKey.ED2559_PREFIX`, still used. Every method that stores an `UnsignedByte` in an array, or builds a new array
+from an existing one, now copies it. No signature changed, so nothing fails at compile time. Three changes can alter the
+behavior of existing code:
+
+- `slice(int, int)` returned a live view of its parent. Writing to the slice with `set()`, or calling `destroy()` on it,
+  changed the parent. It now returns an independent copy, and the parent is unaffected. The reverse also holds:
+  calling `destroy()` on the parent no longer zeroes a slice taken from it. Code that keeps a slice of secret material
+  must destroy that slice as well as the parent.
+- `new UnsignedByteArray(List<UnsignedByte>)` wrapped the caller's list. Elements added to or removed from that list
+  afterwards showed up in the array. The constructor now copies the list and each element.
+- `getUnsignedBytes()` returned the array's backing list, so a caller could add, remove or replace elements through it.
+  It now returns a read-only view, and those calls throw `UnsupportedOperationException`. Change the array with
+  `append()` or `set()` instead.
+
+`of(UnsignedByte...)`, `append(UnsignedByte)`, `append(UnsignedByteArray)`, `set(int, UnsignedByte)` and `reverse()`
+copy in the same way, so the instance stored in the array is no longer the instance that was passed in.
+
+`get(int)` is unchanged. It returns the array's own `UnsignedByte`, not a copy, so destroying the returned byte zeroes
+that byte in the array. The elements of the `getUnsignedBytes()` view are the array's own instances in the same way.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): destroying a slice wiped those bytes in the parent
+keyBytes.slice(0, 16).destroy();
+
+// After (v7.0.0): a slice is a copy, so destroy the parent itself
+keyBytes.destroy();
+
+// Before (v6.x.x): destroying the parent also wiped a slice that was kept
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+
+// After (v7.0.0): the slice holds its own copy of the bytes, so destroy both
+UnsignedByteArray firstHalf = keyBytes.slice(0, 16);
+keyBytes.destroy();
+firstHalf.destroy();
+
+// Before (v6.x.x): a write through a slice changed the parent
+buffer.slice(4, 8).set(0, UnsignedByte.of(0x01));
+
+// After (v7.0.0): write to the parent at the absolute index
+buffer.set(4, UnsignedByte.of(0x01));
+
+// Before (v6.x.x): elements could be added through the backing list
+bytes.getUnsignedBytes().add(UnsignedByte.of(0x01));
+
+// After (v7.0.0): the list is read-only, so append to the array
+bytes.append(UnsignedByte.of(0x01));
+```
+
+### 22. Hex parsing accepts only ASCII hex digits
+
+`UnsignedByte.of(String)` parsed each digit with `BigInteger`, which accepts every character that Unicode classifies as
+a digit, such as fullwidth `Ａ` (U+FF21) and Arabic-Indic `٣` (U+0663). `UnsignedByteArray.fromHex()` also upper-cased
+its input first, which turned some non-hex characters into hex digits: `ﬀ` (U+FB00) upper-cases to `FF`, so the
+one-character string `"ﬀ"` decoded to the byte `0xFF`.
+
+Both now accept only the ASCII characters `0-9`, `a-f` and `A-F`, and throw `NumberFormatException` for anything else.
+The same applies to everything that parses hex through them: `ByteUtils.parse()`, `BinaryParser.peek()` and
+`BinaryParser.read()`, and so `XrplBinaryCodec.decode()` and the encoding of hex-valued JSON fields. Upper-case,
+lower-case and mixed-case hex is still accepted, and the exception type for invalid hex is unchanged.
+
+The message of the `NumberFormatException` no longer contains the rejected character.
+
+`UnsignedByte.of(String)` also requires exactly two characters now, and throws `NumberFormatException` otherwise. It
+used to parse the whole string as one number, so a one-character string such as `"A"` gave `0x0A` and a longer string
+with leading zeros such as `"0AB"` gave `0xAB`. `UnsignedByteArray.fromHex()` and `ByteUtils.parse()` still left-pad
+odd-length input with a zero, so they are unaffected.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): non-ASCII digits were accepted
+UnsignedByteArray.fromHex("\uFF21\uFF21"); // 0xAA
+UnsignedByteArray.fromHex("\uFB00");       // 0xFF
+
+// After (v7.0.0): both throw NumberFormatException. Pass ASCII hex.
+UnsignedByteArray.fromHex("AA");
+UnsignedByteArray.fromHex("FF");
+```
+
+### 23. `BcSignatureService` takes signer `Supplier`s instead of signer instances
+
+The `BcSignatureService(SignatureUtils, Ed25519Signer, ECDSASigner)` constructor is removed. BouncyCastle signers
+hold a reference to the last key they were initialized with, so a signer held by the service kept the most recently
+used private key reachable for as long as the service was, even after the caller destroyed its `PrivateKey`. The
+service now obtains a signer for each sign or verify operation from a `Supplier`.
+
+The no-argument constructor is unchanged. Code that passed its own signers should pass suppliers that create them:
+
+```java
+// Before (v6.x.x):
+SignatureService<PrivateKey> signatureService = new BcSignatureService(
+  signatureUtils,
+  new Ed25519Signer(),
+  new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+);
+
+// After (v7.0.0):
+SignatureService<PrivateKey> signatureService = new BcSignatureService(
+  signatureUtils,
+  Ed25519Signer::new,
+  () -> new ECDSASigner(new HMacDSAKCalculator(new SHA256Digest()))
+);
+```
+
+Each supplier should return a new signer on every call. A supplier that returns a shared instance restores the old
+behavior, including the retained key.
+
+### 24. `BinaryParser.readFieldHeader()` and `AmountType` throw `IllegalArgumentException` instead of `Error`
+
+`BinaryParser.readFieldHeader()` previously threw `new Error("Cannot read FieldOrdinal, type_code out of range")` when
+an extended type code was below 16, and `new Error("Cannot read FieldOrdinal, field_code out of range")` when an
+extended field code was below 16. `AmountType` threw `new Error("Decimal precision out of range")` when decoding an IOU
+amount whose precision or exponent is out of range, and `new Error("Decimal place found in integerNumberString")` from
+the check that follows it. All four sites now throw `IllegalArgumentException` with the same messages, as the sites in
+section 10 do.
+
+Through `XrplBinaryCodec.decode`, a field header error arrives wrapped in a `RuntimeException` that names the
+serialized type, with the `IllegalArgumentException` in its cause chain. An out-of-range IOU amount arrives as the
+`IllegalArgumentException` itself.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+try {
+  XrplBinaryCodec.getInstance().decode(hex);
+} catch (Error e) {
+  // handle malformed input
+}
+
+// After (v7.0.0):
+try {
+  XrplBinaryCodec.getInstance().decode(hex);
+} catch (RuntimeException e) {
+  // handle malformed input
+}
+```
+
+### 25. Binary codec accepts symbols in 3-character currency codes
+
+xrpld allows a 3-character currency code to contain letters, digits, and the symbols `<>(){}[]|?!@#$%^&*`. The
+binary codec's `CurrencyType` previously allowed only letters and digits, so it could not encode a code such as
+`$$$`, and it decoded such a currency to its 40-character hex form. It now uses the same character set as xrpld.
+
+This changes two behaviors of `XrplBinaryCodec` and of anything built on it, such as transaction signing:
+
+- **Encoding:** a 3-character code that contains only allowed characters, such as `$$$` or `A&B`, is now encoded.
+  Previously it threw `IllegalArgumentException` with the message `Unsupported Currency representation: $$$`.
+  3-character codes containing any other character (for example a space, `.`, `-`, `~`, or a non-ASCII character)
+  are still rejected.
+- **Decoding:** a 20-byte currency whose three code bytes (offsets 12–14) are all in the allowed set, and whose other
+  17 bytes are all zero, now decodes to the 3-character code. Previously a code containing a symbol decoded to 40
+  characters of hex. For example, `0000000000000000000000002424240000000000` decoded to itself in v6 and decodes to
+  `$$$` in v7. This matches the currency code that xrpld reports for the same bytes. A currency with a nonzero byte
+  anywhere else, such as `2400000000000000000000002424240000000000`, still decodes to hex, as it did in v6.
+
+`XRP` is unchanged: the code `XRP` encodes to the all-zero native currency, and a non-native currency whose code
+bytes spell `XRP` still decodes to hex.
+
+**Migration:**
+
+No change is needed to encode currency codes. Code that decodes binary and compares a currency against the
+40-character hex form of a symbol code (three allowed code bytes at offsets 12–14, every other byte zero) should
+compare against the 3-character code instead. Comparisons against any other hex currency are unaffected, because those
+currencies still decode to hex:
+
+```java
+String json = XrplBinaryCodec.getInstance().decode(hex);
+
+// Before (v6.x.x): "currency" : "0000000000000000000000002424240000000000"
+// After (v7.0.0):  "currency" : "$$$"
+```
+
+A decoded 3-character currency code is therefore no longer always alphanumeric. Code that validates a decoded code
+against a pattern such as `[A-Za-z0-9]{3}`, or that places one unescaped into a URL, HTML, a file name, or a query,
+should allow for the symbols `<>(){}[]|?!@#$%^&*`.
+
+### 26. `SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`
 
 `SubmitMultiSignedResult.transaction()` returns a `TransactionResult<TxnType>`, not a `Transaction`, so it has been
 renamed to `transactionResult()`. This matches the equivalent accessor on `SubmitResult`. The builder method on
@@ -873,11 +1108,118 @@ Payment payment = result.transactionResult().transaction();
 Code that builds a `SubmitMultiSignedResult` directly (for example, in a test) must call
 `.transactionResult(...)` on the builder instead of `.transaction(...)`.
 
+## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1
+
+Everything in this section is an addition: nothing here removes or changes an existing API, so none of it on its own
+requires a change to v6.x.x code. The [Breaking Changes](#breaking-changes) above still apply to a v6.x.x codebase
+regardless of whether it uses Vaults. These additions are listed here because the `Issue` refactor in
+[1. Issue Model](#1-issue-model) was made to support them, and because applications upgrading to v7.0.0 in order to
+use Vaults will want the full surface in one place.
+
+All of the types below are annotated `@Beta` until the `SingleAssetVault` and `LendingProtocol` amendments are
+enabled on Mainnet; their APIs may change in a minor release.
+
+### Closed-ended vaults: `VaultKind`, `SubscriptionDate` and `RedemptionDate`
+
+`VaultCreate` gained three optional fields that together describe a *closed-ended* vault — one with a defined
+subscription/investment/redemption lifecycle, as opposed to the default open-ended kind:
+
+```java
+VaultCreate vaultCreate = VaultCreate.builder()
+  .account(ownerAddress)
+  .fee(fee)
+  .sequence(sequence)
+  .asset(Issue.XRP)
+  .vaultKind(VaultKind.CLOSED_ENDED)
+  .subscriptionDate(subscriptionDate) // seconds since the Ripple Epoch
+  .redemptionDate(redemptionDate)
+  .signingPublicKey(publicKey)
+  .build();
+```
+
+`VaultCreate.check()` enforces the structural rules only:
+
+- `SubscriptionDate` and `RedemptionDate` are allowed **only** when `vaultKind()` is `VaultKind.CLOSED_ENDED`.
+- When `vaultKind()` is `VaultKind.CLOSED_ENDED`, **both** are required.
+- `RedemptionDate` must be strictly after `SubscriptionDate`.
+
+It deliberately does **not** enforce xrpld's numeric bounds on the investment period (the gap between the two
+dates). `VaultCreate.MIN_INVESTMENT_PERIOD_SECONDS` and `VaultCreate.MAX_INVESTMENT_PERIOD_SECONDS` are published as
+documented helpers for callers who want to check locally, but xrpl4j leaves the decision to xrpld. This matters
+because Immutables' `@Value.Check` also runs when Jackson deserializes a transaction read back off the ledger: if
+xrpl4j rejected an out-of-bounds investment period, a released version would stop being able to parse valid
+on-ledger `VaultCreate` transactions — and therefore entire `account_tx` pages — as soon as xrpld changed the
+bound. It has already moved once, from 60 seconds to 180.
+
+Once the `LendingProtocolV1_1` amendment is enabled, a `LoanBrokerSet` may only attach a LoanBroker to a
+closed-ended vault; submitting one against an open-ended vault is rejected. xrpld is the authority on how this
+interacts with LoanBrokers that already exist on open-ended vaults — xrpl4j does not model that, and imposes no
+client-side check of its own here.
+
+### `VaultObject` and `MetaVaultObject`: `LEVersion`, `VaultKind` and the lifecycle dates
+
+The same lifecycle fields are readable off the ledger object and out of transaction metadata:
+
+| Accessor | `VaultObject` | `MetaVaultObject` |
+| --- | --- | --- |
+| `leVersion()` | `UnsignedInteger`, defaults to `UnsignedInteger.ZERO` | `Optional<UnsignedInteger>` |
+| `vaultKind()` | `VaultKind`, defaults to `VaultKind.OPEN_ENDED` | `Optional<VaultKind>` |
+| `subscriptionDate()` | `Optional<UnsignedLong>` | `Optional<UnsignedLong>` |
+| `redemptionDate()` | `Optional<UnsignedLong>` | `Optional<UnsignedLong>` |
+
+`LEVersion` selects the accounting rules xrpld applies to the vault. Vaults created before `LendingProtocolV1_1`
+activated carry no `LEVersion` field and are treated as version `0` (legacy accounting); vaults created afterwards
+carry version `1` (LoanBroker cash-basis accounting) — but only until a later Lending Protocol amendment activates.
+Once `LendingProtocolV1_2` is enabled, for example, newly created vaults carry version `2` instead. Code that reads
+`leVersion()` should therefore treat it as a floor to compare against rather than a value to pin:
+
+```java
+// Prefer this ...
+if (vaultObject.leVersion().longValue() >= 1L) { /* cash-basis accounting */ }
+
+// ... over this, which breaks when the next LendingProtocol amendment activates.
+if (vaultObject.leVersion().equals(UnsignedInteger.ONE)) { /* ... */ }
+```
+
+`VaultObject.vaultKind()` is omitted from serialized JSON when it is `VaultKind.OPEN_ENDED`, matching xrpld.
+
+### `VaultDelete.memoData()`
+
+`VaultDelete` gained an optional `memoData()` returning `Optional<VaultData>`. Despite the name, this is xrpld's
+top-level `sfMemoData` field on the transaction, and is unrelated to the `Memos` array carried by every
+`Transaction`.
+
+### `CredentialIDs` on `VaultWithdraw` and `LoanBrokerCoverWithdraw`
+
+Both transactions gained a `credentialIds()` returning `List<Hash256>` (empty by default), used to present
+credentials when withdrawing from a permissioned vault. Each class validates that the list holds at most 8 entries
+and that the entries are unique; violating either throws `IllegalArgumentException` at build time.
+
+```java
+VaultWithdraw withdraw = VaultWithdraw.builder()
+  .account(depositorAddress)
+  .fee(fee)
+  .sequence(sequence)
+  .vaultId(vaultId)
+  .amount(amount)
+  .addCredentialIds(credentialId)
+  .signingPublicKey(publicKey)
+  .build();
+```
+
+### Not yet supported
+
+The `LendingProtocolV1_2`-gated vault flags — `tfVaultDepositBlock`/`tfVaultDepositUnblock` on `VaultSet`,
+`tfVaultDonate` on `VaultDeposit`, and `tfVaultOwnerCanBlockDeposit` on `VaultCreate` — are not implemented in
+v7.0.0. They will be added once `LendingProtocolV1_2` is supported by xrpld.
+
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization remain compatible with the same JSON structure.
 - The `Issue.XRP` constant is still available and works the same way.
-- All `TransactionSigner` method signatures are unchanged. The outer-transaction signing methods (`sign()`,
+- All `TransactionSigner` method signatures are unchanged except the removed `sign(P, Attestation)` (see
+  [XChainBridge support removed](#20-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,
   `multiSign()`, `sponsorSign()`, `sponsorMultiSign()`, `counterpartySign()`, and `counterpartyMultiSign()`) now
   reject a transaction with a zero `fee()`; see [Transaction Fee Model](#3-transaction-fee-model) above.
 

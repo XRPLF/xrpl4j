@@ -17,7 +17,6 @@ import org.xrpl.xrpl4j.model.client.common.LedgerSpecifier;
 import org.xrpl.xrpl4j.model.client.ledger.RippleStateLedgerEntryParams.RippleStateAccounts;
 import org.xrpl.xrpl4j.model.ledger.AccountRootObject;
 import org.xrpl.xrpl4j.model.ledger.AmmObject;
-import org.xrpl.xrpl4j.model.ledger.BridgeObject;
 import org.xrpl.xrpl4j.model.ledger.CheckObject;
 import org.xrpl.xrpl4j.model.ledger.CredentialObject;
 import org.xrpl.xrpl4j.model.ledger.DelegateObject;
@@ -44,7 +43,6 @@ import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.CredentialType;
 import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceId;
 import org.xrpl.xrpl4j.model.transactions.OracleDocumentId;
-import org.xrpl.xrpl4j.model.transactions.XChainBridge;
 
 import java.util.Collections;
 import java.util.List;
@@ -68,8 +66,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.depositPreAuth()).isEmpty();
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.did()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
@@ -108,8 +104,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -142,8 +136,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -184,8 +176,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -231,8 +221,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -276,8 +264,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -314,8 +300,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -352,8 +336,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -389,8 +371,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -428,8 +408,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -477,8 +455,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -524,8 +500,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.depositPreAuth()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -562,8 +536,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.depositPreAuth()).isEmpty();
     assertThat(params.ticket()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -597,57 +569,12 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.depositPreAuth()).isEmpty();
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
 
     String json = "{" +
       "  \"did\": \"" + ED_ADDRESS + "\"," +
-      "  \"binary\": false," +
-      "  \"ledger_index\": \"validated\"" +
-      "}";
-
-    assertCanSerializeAndDeserialize(params, json);
-  }
-
-  @Test
-  void testBridgeParams() throws JSONException, JsonProcessingException {
-    XChainBridge bridge = XChainBridge.builder()
-      .lockingChainDoor(ED_ADDRESS)
-      .lockingChainIssue(Issue.XRP)
-      .issuingChainDoor(ED_ADDRESS)
-      .issuingChainIssue(Issue.XRP)
-      .build();
-    LedgerEntryRequestParams<BridgeObject> params = LedgerEntryRequestParams.bridge(
-      ED_ADDRESS,
-      bridge,
-      LedgerSpecifier.VALIDATED
-    );
-    assertThat(params.bridgeAccount()).isNotEmpty().get().isEqualTo(ED_ADDRESS);
-    assertThat(params.bridge()).isNotEmpty().get().isEqualTo(bridge);
-    assertThat(params.ledgerObjectClass()).isEqualTo(BridgeObject.class);
-
-    assertThat(params.index()).isEmpty();
-    assertThat(params.accountRoot()).isEmpty();
-    assertThat(params.amm()).isEmpty();
-    assertThat(params.offer()).isEmpty();
-    assertThat(params.rippleState()).isEmpty();
-    assertThat(params.check()).isEmpty();
-    assertThat(params.escrow()).isEmpty();
-    assertThat(params.paymentChannel()).isEmpty();
-    assertThat(params.depositPreAuth()).isEmpty();
-    assertThat(params.ticket()).isEmpty();
-    assertThat(params.nftPage()).isEmpty();
-    assertThat(params.did()).isEmpty();
-    assertThat(params.oracle()).isEmpty();
-    assertThat(params.mptIssuance()).isEmpty();
-    assertThat(params.mpToken()).isEmpty();
-
-    String json = "{" +
-      "  \"bridge_account\": \"" + ED_ADDRESS + "\"," +
-      "  \"bridge\": " + objectMapper.writeValueAsString(bridge) + "," +
       "  \"binary\": false," +
       "  \"ledger_index\": \"validated\"" +
       "}";
@@ -680,7 +607,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
 
@@ -715,7 +641,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
     assertThat(params.mptIssuance()).isNotEmpty().get().isEqualTo(issuanceId);
     assertThat(params.mpToken()).isEmpty();
 
@@ -753,7 +678,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isNotEmpty().get().isEqualTo(mpTokenParams);
 
@@ -791,7 +715,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.credential()).isNotEmpty().get().isEqualTo(credentialParams);
 
@@ -829,7 +752,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.credential()).isEmpty();
     assertThat(params.permissionedDomain()).isNotEmpty().get().isEqualTo(permissionedDomainLedgerEntryParams);
@@ -868,8 +790,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.depositPreAuth()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
-    assertThat(params.bridge()).isEmpty();
     assertThat(params.oracle()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.mpToken()).isEmpty();
@@ -912,7 +832,6 @@ class LedgerEntryRequestParamsTest extends AbstractJsonTest {
     assertThat(params.ticket()).isEmpty();
     assertThat(params.nftPage()).isEmpty();
     assertThat(params.did()).isEmpty();
-    assertThat(params.bridgeAccount()).isEmpty();
     assertThat(params.mptIssuance()).isEmpty();
     assertThat(params.credential()).isEmpty();
     assertThat(params.permissionedDomain()).isEmpty();

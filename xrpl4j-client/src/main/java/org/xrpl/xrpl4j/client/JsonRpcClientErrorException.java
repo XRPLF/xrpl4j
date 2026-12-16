@@ -30,7 +30,8 @@ public class JsonRpcClientErrorException extends Exception {
   private final String errorCode;
 
   /**
-   * Constructs an exception for an error that did not come from an error response, such as a connection failure.
+   * Constructs an exception for an error that did not come from an error response, such as a response with no
+   * {@code result} field.
    *
    * @param error A {@link String} describing the error.
    */
@@ -64,8 +65,7 @@ public class JsonRpcClientErrorException extends Exception {
    * The error code returned by the server, if this exception was constructed from an error response.
    *
    * @return An optionally-present {@link String} containing the value of the response's {@code error} field. Empty
-   *   when the request failed for another reason, such as a connection failure or a response that could not be
-   *   deserialized.
+   *   when the request failed for another reason, such as a response that could not be deserialized.
    */
   public Optional<String> errorCode() {
     return Optional.ofNullable(errorCode);

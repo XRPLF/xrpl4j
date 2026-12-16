@@ -305,10 +305,9 @@ public class XrplClient {
    * @return the {@link TransactionResult} for a validated transaction and empty response for a {@link Transaction} that
    *   is not yet validated or that the server reports as not found.
    *
-   * @throws JsonRpcClientErrorException If the lookup fails for any reason other than the server reporting that the
-   *                                     transaction was not found, e.g. a connection failure or a response that
-   *                                     could not be deserialized. In that case it is unknown whether the
-   *                                     transaction was validated.
+   * @throws JsonRpcClientErrorException If the server returns an error other than reporting that the transaction was
+   *                                     not found, or returns a response that could not be deserialized. In that
+   *                                     case it is unknown whether the transaction was validated.
    */
   protected Optional<? extends TransactionResult<? extends Transaction>> getValidatedTransaction(
     final Hash256 transactionHash
@@ -380,9 +379,12 @@ public class XrplClient {
    *                                   than the previous transaction from the same account.
    * @param account                    The unique {@link Address} of the account that initiated this transaction.
    *
-   * @return A {@link Finality} describing the outcome of the {@link Transaction}. If any lookup needed to determine
-   *   the outcome fails, including when the transaction cannot be looked up for a reason other than not being found,
-   *   the result is {@link FinalityStatus#NOT_FINAL} so that the caller checks again.
+   * @return A {@link Finality} describing the outcome of the {@link Transaction}. If a lookup needed to determine the
+   *   outcome throws a {@link JsonRpcClientErrorException}, the result is {@link FinalityStatus#NOT_FINAL} so that
+   *   the caller checks again. For the transaction lookup itself, this covers any error response other than the
+   *   server reporting that the transaction was not found, and a response that could not be deserialized. No other
+   *   exception is caught: an unchecked exception, such as the one the underlying HTTP client throws when the
+   *   server cannot be reached, propagates to the caller.
    */
   public Finality isFinal(
     Hash256 transactionHash,

@@ -1086,15 +1086,18 @@ should allow for the symbols `<>(){}[]|?!@#$%^&*`.
 ### 26. `XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive
 
 `XrplClient.isFinal()` looks a transaction up with the `tx` method and, when it is not found, decides whether it has
-expired. Previously every `JsonRpcClientErrorException` from that lookup was treated as "not found". A connection
-failure, a busy server, or a response that could not be deserialized could therefore lead to `EXPIRED` or
+expired. Previously every `JsonRpcClientErrorException` from that lookup was treated as "not found". An error
+response such as `tooBusy`, or a response that could not be deserialized, could therefore lead to `EXPIRED` or
 `EXPIRED_WITH_SPENT_ACCOUNT_SEQUENCE` for a transaction that had in fact been validated, because a validated
 transaction advances the account sequence itself.
 
-Now only an error response whose `error` field is `txnNotFound` is treated as "not found". For any other lookup
-failure `isFinal()` logs a warning and returns `FinalityStatus.NOT_FINAL`, as it already does when one of its other
-lookups fails. In v6.x.x, some responses that could not be deserialized made `isFinal()` throw an unchecked exception
-instead; those now also return `NOT_FINAL`.
+Now only an error response whose `error` field is `txnNotFound` is treated as "not found". For any other
+`JsonRpcClientErrorException` from the lookup, `isFinal()` logs a warning and returns `FinalityStatus.NOT_FINAL`, as
+it already does when one of its other lookups throws that exception. In v6.x.x, some responses that could not be
+deserialized made `isFinal()` throw an unchecked exception instead; those now also return `NOT_FINAL`.
+
+`isFinal()` still catches only `JsonRpcClientErrorException`. A failure to reach the server is thrown by the
+underlying HTTP client as an unchecked exception and propagates to the caller, as it did in v6.x.x.
 
 To support this, `JsonRpcClientErrorException` has a new `errorCode()` accessor, which holds the `error` field of an
 error response and is empty for any other failure, and a new `(String errorCode, String errorMessage)` constructor.

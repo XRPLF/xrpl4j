@@ -28,7 +28,7 @@ public enum FinalityStatus {
    * Transaction has not been validated until this moment, which means it could be validated in the
    * following closed ledgers, or, the XRPL peer you are connected to could be missing the ledgers
    * it would have been validated on. This status is also used when the outcome could not be determined because a
-   * lookup failed, for example because the server could not be reached or returned a response that could not be read.
+   * lookup failed, for example because the server returned an error or a response that could not be read.
    */
   NOT_FINAL,
   /**

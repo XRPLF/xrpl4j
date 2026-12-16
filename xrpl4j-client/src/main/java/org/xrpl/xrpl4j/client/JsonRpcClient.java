@@ -237,7 +237,7 @@ public interface JsonRpcClient {
             } else {
               errorMessage = N_A;
             }
-            throw new JsonRpcClientErrorException(String.format("%s (%s)", errorCode, errorMessage));
+            throw new JsonRpcClientErrorException(errorCode, errorMessage);
           }
         }
       }

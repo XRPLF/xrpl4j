@@ -62,6 +62,9 @@ Version 7.0.0 introduces several breaking changes:
     out-of-range field header and on an out-of-range IOU amount.
 25. **Binary codec accepts symbols in 3-character currency codes** — `CurrencyType` now allows the symbols
     `<>(){}[]|?!@#$%^&*` that xrpld allows, so a code such as `$$$` encodes and decodes as 3 characters instead of hex.
+26. **`XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive** — only a `txnNotFound`
+    error from the server is treated as "not found", and the protected `XrplClient.getValidatedTransaction()` now
+    throws `JsonRpcClientErrorException` for any other failure.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
 than breaking changes, and are described in
@@ -1079,6 +1082,44 @@ String json = XrplBinaryCodec.getInstance().decode(hex);
 A decoded 3-character currency code is therefore no longer always alphanumeric. Code that validates a decoded code
 against a pattern such as `[A-Za-z0-9]{3}`, or that places one unescaped into a URL, HTML, a file name, or a query,
 should allow for the symbols `<>(){}[]|?!@#$%^&*`.
+
+### 26. `XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive
+
+`XrplClient.isFinal()` looks a transaction up with the `tx` method and, when it is not found, decides whether it has
+expired. Previously every `JsonRpcClientErrorException` from that lookup was treated as "not found". A connection
+failure, a busy server, or a response that could not be deserialized could therefore lead to `EXPIRED` or
+`EXPIRED_WITH_SPENT_ACCOUNT_SEQUENCE` for a transaction that had in fact been validated, because a validated
+transaction advances the account sequence itself.
+
+Now only an error response whose `error` field is `txnNotFound` is treated as "not found". For any other lookup
+failure `isFinal()` logs a warning and returns `FinalityStatus.NOT_FINAL`, as it already does when one of its other
+lookups fails. In v6.x.x, some responses that could not be deserialized made `isFinal()` throw an unchecked exception
+instead; those now also return `NOT_FINAL`.
+
+To support this, `JsonRpcClientErrorException` has a new `errorCode()` accessor, which holds the `error` field of an
+error response and is empty for any other failure, and a new `(String errorCode, String errorMessage)` constructor.
+
+**Migration:**
+
+- Code that polls `isFinal()` needs no change, but should bound its polling: a transaction whose `tx` response can
+  never be read is reported as `NOT_FINAL` indefinitely, with a warning in the log on each attempt.
+- The protected method `XrplClient.getValidatedTransaction()` now declares `throws JsonRpcClientErrorException`. A
+  subclass that calls it must handle the exception. A subclass that overrides it compiles unchanged.
+- A custom `JsonRpcClient` that overrides `checkForError()` should construct its exceptions with the new two-argument
+  constructor. Otherwise `errorCode()` is empty and `isFinal()` reports `NOT_FINAL` for a transaction the server says
+  it cannot find, instead of going on to check whether it has expired.
+
+```java
+// Before (v6.x.x):
+Optional<? extends TransactionResult<? extends Transaction>> result = getValidatedTransaction(hash);
+
+// After (v7.0.0):
+try {
+  Optional<? extends TransactionResult<? extends Transaction>> result = getValidatedTransaction(hash);
+} catch (JsonRpcClientErrorException e) {
+  // The lookup was inconclusive; the transaction may or may not have been validated.
+}
+```
 
 ## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1
 

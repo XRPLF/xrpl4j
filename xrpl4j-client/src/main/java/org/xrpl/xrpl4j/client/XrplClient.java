@@ -123,6 +123,11 @@ public class XrplClient {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(XrplClient.class);
 
+  /**
+   * The error code that xrpld and Clio return from the {@code tx} method when they have no record of a transaction.
+   */
+  private static final String TRANSACTION_NOT_FOUND_ERROR_CODE = "txnNotFound";
+
   private final ObjectMapper objectMapper;
   private final XrplBinaryCodec binaryCodec;
   private final JsonRpcClient jsonRpcClient;
@@ -298,11 +303,16 @@ public class XrplClient {
    * @param transactionHash {@link Hash256} of the transaction to get the TransactionResult for.
    *
    * @return the {@link TransactionResult} for a validated transaction and empty response for a {@link Transaction} that
-   *   is expired or not found.
+   *   is not yet validated or that the server reports as not found.
+   *
+   * @throws JsonRpcClientErrorException If the lookup fails for any reason other than the server reporting that the
+   *                                     transaction was not found, e.g. a connection failure or a response that
+   *                                     could not be deserialized. In that case it is unknown whether the
+   *                                     transaction was validated.
    */
   protected Optional<? extends TransactionResult<? extends Transaction>> getValidatedTransaction(
     final Hash256 transactionHash
-  ) {
+  ) throws JsonRpcClientErrorException {
     Objects.requireNonNull(transactionHash);
 
     try {
@@ -311,9 +321,14 @@ public class XrplClient {
       );
       return Optional.ofNullable(transactionResult).filter(TransactionResult::validated);
     } catch (JsonRpcClientErrorException e) {
-      // The transaction was not found on ledger, warn on this, but otherwise return.
-      LOGGER.warn(e.getMessage(), e);
-      return Optional.empty();
+      if (e.errorCode().filter(TRANSACTION_NOT_FOUND_ERROR_CODE::equals).isPresent()) {
+        // The transaction was not found on ledger, warn on this, but otherwise return.
+        LOGGER.warn(e.getMessage(), e);
+        return Optional.empty();
+      }
+      // Any other failure says nothing about whether the transaction was validated, so it must not be reported as
+      // "not found".
+      throw e;
     }
   }
 
@@ -365,7 +380,9 @@ public class XrplClient {
    *                                   than the previous transaction from the same account.
    * @param account                    The unique {@link Address} of the account that initiated this transaction.
    *
-   * @return {@code true} if the {@link Transaction} is final/validated else {@code false}.
+   * @return A {@link Finality} describing the outcome of the {@link Transaction}. If any lookup needed to determine
+   *   the outcome fails, including when the transaction cannot be looked up for a reason other than not being found,
+   *   the result is {@link FinalityStatus#NOT_FINAL} so that the caller checks again.
    */
   public Finality isFinal(
     Hash256 transactionHash,
@@ -374,7 +391,18 @@ public class XrplClient {
     UnsignedInteger transactionAccountSequence,
     Address account
   ) {
-    return getValidatedTransaction(transactionHash)
+    final Optional<? extends TransactionResult<? extends Transaction>> validatedTransaction;
+    try {
+      validatedTransaction = getValidatedTransaction(transactionHash);
+    } catch (JsonRpcClientErrorException e) {
+      // The lookup was inconclusive: the transaction may have been validated. Falling through to the expiry checks
+      // here could report a validated transaction as expired, because that transaction would itself have advanced
+      // the account sequence.
+      LOGGER.warn("Unable to look up transaction with hash: {}, check again", transactionHash, e);
+      return Finality.builder().finalityStatus(FinalityStatus.NOT_FINAL).build();
+    }
+
+    return validatedTransaction
       .map(transactionResult -> {
         // Note from https://xrpl.org/transaction-metadata.html#transaction-metadata:
         // "Any transaction that gets included in a ledger has metadata, regardless of whether it is

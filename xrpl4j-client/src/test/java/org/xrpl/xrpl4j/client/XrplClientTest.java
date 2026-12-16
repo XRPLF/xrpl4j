@@ -31,6 +31,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.MockitoAnnotations.openMocks;
 
 import com.fasterxml.jackson.databind.JavaType;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.base.Strings;
 import com.google.common.collect.Lists;
@@ -130,6 +131,7 @@ import org.xrpl.xrpl4j.model.transactions.Transaction;
 import org.xrpl.xrpl4j.model.transactions.TransactionMetadata;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
@@ -553,19 +555,56 @@ public class XrplClientTest {
   }
 
   @Test
-  void getValidatedTransactionThrows_ReturnsEmpty() {
-    xrplClient = new XrplClient(jsonRpcClientMock) {
-      @Override
-      public <T extends Transaction> TransactionResult<T> transaction(
-        TransactionRequestParams params,
-        Class<T> transactionType
-      ) throws JsonRpcClientErrorException {
-        throw new JsonRpcClientErrorException("Could not connect to client.");
-      }
-    };
+  void getValidatedTransactionForTransactionNotFound_ReturnsEmpty() throws JsonRpcClientErrorException {
+    xrplClient = clientWhoseTransactionLookupThrows(
+      new JsonRpcClientErrorException("txnNotFound", "Transaction not found.")
+    );
 
     Hash256 transactionHash = Hash256.of(Strings.repeat("0", 64));
     assertThat(xrplClient.getValidatedTransaction(transactionHash)).isEqualTo(Optional.empty());
+  }
+
+  @Test
+  void getValidatedTransactionForOtherRpcError_Throws() {
+    JsonRpcClientErrorException lookupError = new JsonRpcClientErrorException("Could not connect to client.");
+    xrplClient = clientWhoseTransactionLookupThrows(lookupError);
+
+    Hash256 transactionHash = Hash256.of(Strings.repeat("0", 64));
+    assertThat(
+      assertThrows(JsonRpcClientErrorException.class, () -> xrplClient.getValidatedTransaction(transactionHash))
+    ).isSameAs(lookupError);
+  }
+
+  @Test
+  void isFinalForTransactionNotFoundAndSpentSequence_ReturnsExpiredWithSpentAccountSequence() {
+    xrplClient = clientWhoseTransactionLookupThrows(
+      new JsonRpcClientErrorException("txnNotFound", "Transaction not found.")
+    );
+
+    assertThat(isFinalForExpiredTransactionWithSpentSequence(xrplClient))
+      .isEqualTo(FinalityStatus.EXPIRED_WITH_SPENT_ACCOUNT_SEQUENCE);
+  }
+
+  @Test
+  void isFinalForUnreadableTransactionResponse_ReturnsNotFinal() {
+    // A validated transaction whose `tx` response cannot be deserialized must not be reported as expired: the
+    // transaction itself may be what advanced the account sequence.
+    xrplClient = clientWhoseTransactionLookupThrows(
+      new JsonRpcClientErrorException(
+        new JsonMappingException((Closeable) null, "Missing required field 'TransactionType'.")
+      )
+    );
+
+    assertThat(isFinalForExpiredTransactionWithSpentSequence(xrplClient)).isEqualTo(FinalityStatus.NOT_FINAL);
+  }
+
+  @Test
+  void isFinalForTransientTransactionLookupError_ReturnsNotFinal() {
+    xrplClient = clientWhoseTransactionLookupThrows(
+      new JsonRpcClientErrorException("tooBusy", "The server is too busy to help you now.")
+    );
+
+    assertThat(isFinalForExpiredTransactionWithSpentSequence(xrplClient)).isEqualTo(FinalityStatus.NOT_FINAL);
   }
 
   @Test
@@ -1213,5 +1252,70 @@ public class XrplClientTest {
     MptHoldersResponse result = xrplClient.mptHolders(params);
 
     assertThat(result).isEqualTo(expectedResult);
+  }
+
+  /**
+   * Calls {@link XrplClient#isFinal} for a transaction whose {@code lastLedgerSequence} has passed and whose account
+   * sequence has been spent, per the stubs in {@link #clientWhoseTransactionLookupThrows}.
+   *
+   * @param xrplClient The {@link XrplClient} to call.
+   *
+   * @return The resulting {@link FinalityStatus}.
+   */
+  private static FinalityStatus isFinalForExpiredTransactionWithSpentSequence(final XrplClient xrplClient) {
+    return xrplClient.isFinal(
+      Hash256.of(Strings.repeat("0", 64)),
+      LedgerIndex.of(UnsignedInteger.ONE),
+      UnsignedInteger.ONE,
+      UnsignedInteger.ZERO,
+      Address.of("rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw")
+    ).finalityStatus();
+  }
+
+  /**
+   * Builds an {@link XrplClient} whose {@code tx} lookup fails with {@code lookupError}, and whose other calls report
+   * a validated ledger index of 2, complete ledger history, and an account sequence of 1.
+   *
+   * @param lookupError The {@link JsonRpcClientErrorException} to throw from the {@code tx} lookup.
+   *
+   * @return An {@link XrplClient}.
+   */
+  private XrplClient clientWhoseTransactionLookupThrows(final JsonRpcClientErrorException lookupError) {
+    return new XrplClient(jsonRpcClientMock) {
+      @Override
+      public <T extends Transaction> TransactionResult<T> transaction(
+        TransactionRequestParams params,
+        Class<T> transactionType
+      ) throws JsonRpcClientErrorException {
+        throw lookupError;
+      }
+
+      @Override
+      protected UnsignedInteger getMostRecentlyValidatedLedgerIndex() {
+        return UnsignedInteger.valueOf(2);
+      }
+
+      @Override
+      protected boolean ledgerGapsExistBetween(UnsignedLong submittedLedgerSequence, UnsignedLong lastLedgerSequence) {
+        return false;
+      }
+
+      @Override
+      public AccountInfoResult accountInfo(AccountInfoRequestParams params) {
+        return AccountInfoResult.builder()
+          .accountData(AccountRootObject.builder()
+            .accountTransactionId(Hash256.of(Strings.repeat("0", 64)))
+            .account(Address.of("rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw"))
+            .balance(XrpCurrencyAmount.ofDrops(1000))
+            .ownerCount(UnsignedInteger.ONE)
+            .previousTransactionId(Hash256.of(Strings.repeat("0", 64)))
+            .previousTransactionLedgerSequence(UnsignedInteger.ONE)
+            .sequence(UnsignedInteger.ONE)
+            .flags(AccountRootFlags.DISABLE_MASTER)
+            .index(Hash256.of(Strings.repeat("0", 64)))
+            .build())
+          .build();
+      }
+    };
   }
 }

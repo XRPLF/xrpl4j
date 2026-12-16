@@ -20,16 +20,54 @@ package org.xrpl.xrpl4j.client;
  * =========================LICENSE_END==================================
  */
 
+import java.util.Optional;
+
 /**
  * Wrapper for errors related to calling rippled JSON RPC API.
  */
 public class JsonRpcClientErrorException extends Exception {
 
+  private final String errorCode;
+
+  /**
+   * Constructs an exception for an error that did not come from an error response, such as a connection failure.
+   *
+   * @param error A {@link String} describing the error.
+   */
   public JsonRpcClientErrorException(String error) {
     super(error);
+    this.errorCode = null;
   }
 
+  /**
+   * Constructs an exception for an error response returned by the server.
+   *
+   * @param errorCode    The value of the {@code error} field in the response, such as {@code txnNotFound}.
+   * @param errorMessage A human-readable description of the error.
+   */
+  public JsonRpcClientErrorException(String errorCode, String errorMessage) {
+    super(String.format("%s (%s)", errorCode, errorMessage));
+    this.errorCode = errorCode;
+  }
+
+  /**
+   * Constructs an exception that wraps another, such as a failure to deserialize a response.
+   *
+   * @param cause The {@link Throwable} that caused this exception.
+   */
   public JsonRpcClientErrorException(Throwable cause) {
     super(cause);
+    this.errorCode = null;
+  }
+
+  /**
+   * The error code returned by the server, if this exception was constructed from an error response.
+   *
+   * @return An optionally-present {@link String} containing the value of the response's {@code error} field. Empty
+   *   when the request failed for another reason, such as a connection failure or a response that could not be
+   *   deserialized.
+   */
+  public Optional<String> errorCode() {
+    return Optional.ofNullable(errorCode);
   }
 }

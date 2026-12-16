@@ -2487,6 +2487,30 @@
       "is_negative": false
     },
     {
+      "test_json": "-0",
+      "type_id": 6,
+      "is_native": true,
+      "type": "Amount",
+      "expected_hex": "4000000000000000",
+      "is_negative": false
+    },
+    {
+      "test_json": "-1",
+      "type_id": 6,
+      "is_native": true,
+      "type": "Amount",
+      "expected_hex": "0000000000000001",
+      "is_negative": true
+    },
+    {
+      "test_json": "-100",
+      "type_id": 6,
+      "is_native": true,
+      "type": "Amount",
+      "expected_hex": "0000000000000064",
+      "is_negative": true
+    },
+    {
       "test_json": "1",
       "type_id": 6,
       "is_native": true,
@@ -3780,8 +3804,8 @@
       "type_id": 6,
       "is_native": false,
       "type": "Amount",
-      "expected_hex": "20000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF",
-      "is_negative": true
+      "expected_hex": "60000000000000000000002403C84A0A28E0190E208E982C352BBD5006600555CF",
+      "is_negative": false
     },
     {
       "test_json": {

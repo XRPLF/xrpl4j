@@ -131,14 +131,27 @@ public interface VaultCreate extends Transaction {
   Optional<UnsignedLong> redemptionDate();
 
   /**
-   * The minimum gap, in seconds, allowed between {@link #subscriptionDate()} and {@link #redemptionDate()} for a
-   * closed-ended vault, matching rippled's {@code kMinInvestmentPeriod}.
+   * The minimum gap, in seconds, that xrpld expects between {@link #subscriptionDate()} and
+   * {@link #redemptionDate()} for a closed-ended vault, matching xrpld's {@code kMinInvestmentPeriod} at the time
+   * of writing.
+   *
+   * <p>This value is supplied as a convenience for callers constructing a {@link VaultCreate}; it is deliberately
+   * <em>not</em> enforced by {@link #check()}. See {@link #MAX_INVESTMENT_PERIOD_SECONDS} for why.</p>
    */
   UnsignedLong MIN_INVESTMENT_PERIOD_SECONDS = UnsignedLong.valueOf(180);
 
   /**
-   * The maximum gap, in seconds, allowed between {@link #subscriptionDate()} and {@link #redemptionDate()} for a
-   * closed-ended vault, matching rippled's {@code kMaxInvestmentPeriod} (30 x 365.2425-day years).
+   * The maximum gap, in seconds, that xrpld expects between {@link #subscriptionDate()} and
+   * {@link #redemptionDate()} for a closed-ended vault, matching xrpld's {@code kMaxInvestmentPeriod}
+   * (30 x 365.2425-day years) at the time of writing.
+   *
+   * <p>This value is supplied as a convenience for callers constructing a {@link VaultCreate}; it is deliberately
+   * <em>not</em> enforced by {@link #check()}. Because {@link Value.Check} also runs when Jackson deserializes a
+   * transaction read from the ledger, enforcing a numeric bound here would cause an already-released version of
+   * xrpl4j to fail to parse valid on-ledger {@code VaultCreate} transactions (and therefore whole
+   * {@code account_tx} pages) the moment xrpld changes the bound. The minimum has already moved once, from 60
+   * seconds to 180. Callers who want to validate against these bounds locally should compare against these
+   * constants themselves, and in all cases xrpld remains the authority.</p>
    */
   UnsignedLong MAX_INVESTMENT_PERIOD_SECONDS = UnsignedLong.valueOf(946708560L);
 
@@ -185,12 +198,6 @@ public interface VaultCreate extends Transaction {
       UnsignedLong redemption = redemptionDate().get();
       if (redemption.compareTo(subscription) <= 0) {
         throw new IllegalArgumentException("RedemptionDate must be strictly after SubscriptionDate.");
-      }
-      UnsignedLong gap = redemption.minus(subscription);
-      if (gap.compareTo(MIN_INVESTMENT_PERIOD_SECONDS) < 0 || gap.compareTo(MAX_INVESTMENT_PERIOD_SECONDS) > 0) {
-        throw new IllegalArgumentException(
-          "Investment period must be between MIN_INVESTMENT_PERIOD_SECONDS and MAX_INVESTMENT_PERIOD_SECONDS."
-        );
       }
     }
   }

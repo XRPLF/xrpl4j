@@ -63,6 +63,7 @@ import org.xrpl.xrpl4j.model.transactions.LoanSet;
 import org.xrpl.xrpl4j.model.transactions.SetRegularKey;
 import org.xrpl.xrpl4j.model.transactions.Signer;
 import org.xrpl.xrpl4j.model.transactions.SignerListSet;
+import org.xrpl.xrpl4j.model.transactions.TransactionResultCodes;
 import org.xrpl.xrpl4j.model.transactions.VaultCreate;
 import org.xrpl.xrpl4j.model.transactions.VaultDeposit;
 import org.xrpl.xrpl4j.model.transactions.VaultKind;
@@ -594,7 +595,9 @@ public class LendingProtocolIT extends AbstractIT {
     assertThat(vaultLedgerEntry.node().vaultKind()).isEqualTo(VaultKind.CLOSED_ENDED);
     assertThat(vaultLedgerEntry.node().subscriptionDate()).hasValue(subscriptionDate);
     assertThat(vaultLedgerEntry.node().redemptionDate()).hasValue(redemptionDate);
-    assertThat(vaultLedgerEntry.node().leVersion()).isEqualTo(UnsignedInteger.ONE);
+    // LEVersion is 1 under LendingProtocolV1_1 and 2 once LendingProtocolV1_2 is enabled on the network under
+    // test, so assert the floor rather than pinning the exact version.
+    assertThat(vaultLedgerEntry.node().leVersion().longValue()).isGreaterThanOrEqualTo(1L);
     Hash256 vaultId = vaultLedgerEntry.node().index();
     logger.info("Vault created: {}", vaultId);
 
@@ -1131,6 +1134,98 @@ public class LendingProtocolIT extends AbstractIT {
   }
 
   /**
+   * Asserts the main behavioural rule that {@link VaultKind} encodes: once LendingProtocolV1_1 is enabled, a
+   * {@link LoanBrokerSet} may only attach a LoanBroker to a <em>closed-ended</em> Vault. Every other test in this
+   * class takes the positive path, so without this one nothing would catch xrpl4j happily building and submitting a
+   * LoanBrokerSet against an open-ended Vault.
+   *
+   * <p>xrpld enforces this in {@code LoanBrokerSet}'s preclaim, which returns {@code tecNO_PERMISSION} when
+   * {@code LendingProtocolV1_1} is enabled and the Vault is not closed-ended. Because that is a {@code tec}, the
+   * transaction is applied to a ledger, so the rejection is asserted both on the submit result and on the
+   * validated metadata.</p>
+   *
+   * <p>Asserting the exact code also rules out a rejection for the wrong reason. On a node where the
+   * LendingProtocol amendments are not enabled the result would be {@code temDISABLED}, and nothing about the
+   * VaultKind rule would have been exercised.</p>
+   */
+  @Test
+  void loanBrokerSetRejectedForOpenEndedVault() throws JsonRpcClientErrorException, JsonProcessingException {
+    final KeyPair brokerKeyPair = createRandomAccountEd25519();
+
+    final FeeResult feeResult = xrplClient.fee();
+    final XrpCurrencyAmount fee = FeeUtils.computeNetworkFees(feeResult).recommendedFee();
+
+    final AccountInfoResult brokerAccountInfo = this.scanForResult(
+      () -> this.getValidatedAccountInfo(brokerKeyPair.publicKey().deriveAddress())
+    );
+
+    // An open-ended Vault: no VaultKind, and therefore no SubscriptionDate/RedemptionDate.
+    final VaultCreate vaultCreate = VaultCreate.builder()
+      .account(brokerKeyPair.publicKey().deriveAddress())
+      .fee(fee)
+      .sequence(brokerAccountInfo.accountData().sequence())
+      .asset(Issue.XRP)
+      .assetsMaximum(Amount.of("10000000000"))
+      .withdrawalPolicy(WithdrawalPolicy.FIRST_COME_FIRST_SERVE)
+      .signingPublicKey(brokerKeyPair.publicKey())
+      .build();
+
+    final SingleSignedTransaction<VaultCreate> signedVaultCreate = signatureService.sign(
+      brokerKeyPair.privateKey(), vaultCreate
+    );
+    final SubmitResult<VaultCreate> vaultCreateResult = xrplClient.submit(signedVaultCreate);
+    assertThat(vaultCreateResult.engineResult()).isEqualTo(SUCCESS_STATUS);
+    this.scanForResult(() -> this.getValidatedTransaction(signedVaultCreate.hash(), VaultCreate.class));
+
+    final LedgerEntryResult<VaultObject> vaultEntry = xrplClient.ledgerEntry(
+      LedgerEntryRequestParams.vault(
+        VaultLedgerEntryParams.builder()
+          .owner(brokerKeyPair.publicKey().deriveAddress())
+          .seq(vaultCreate.sequence())
+          .build(),
+        LedgerSpecifier.VALIDATED
+      )
+    );
+    assertThat(vaultEntry.node().vaultKind()).isEqualTo(VaultKind.OPEN_ENDED);
+    assertThat(vaultEntry.node().subscriptionDate()).isEmpty();
+    assertThat(vaultEntry.node().redemptionDate()).isEmpty();
+    final Hash256 vaultId = vaultEntry.node().index();
+
+    final AccountInfoResult brokerInfoAfterVault = this.scanForResult(
+      () -> this.getValidatedAccountInfo(brokerKeyPair.publicKey().deriveAddress())
+    );
+
+    final LoanBrokerSet loanBrokerSet = LoanBrokerSet.builder()
+      .account(brokerKeyPair.publicKey().deriveAddress())
+      .fee(fee)
+      .sequence(brokerInfoAfterVault.accountData().sequence())
+      .vaultId(vaultId)
+      // Denominated in drops, matching the XRP vault in setupLoanBrokerAndXrpVault().
+      .debtMaximum(Amount.of("5000000000"))
+      .managementFeeRate(UnsignedInteger.valueOf(10000))
+      .signingPublicKey(brokerKeyPair.publicKey())
+      .build();
+
+    final SingleSignedTransaction<LoanBrokerSet> signedLoanBrokerSet = signatureService.sign(
+      brokerKeyPair.privateKey(), loanBrokerSet
+    );
+    final SubmitResult<LoanBrokerSet> loanBrokerSetResult = xrplClient.submit(signedLoanBrokerSet);
+
+    final String engineResult = loanBrokerSetResult.engineResult();
+    logger.info("LoanBrokerSet against an open-ended Vault was rejected with: {}", engineResult);
+    assertThat(engineResult).isEqualTo(TransactionResultCodes.TEC_NO_PERMISSION);
+
+    // A tec result is applied to a ledger, so the same rejection must appear in the validated metadata.
+    final TransactionResult<LoanBrokerSet> validatedResult = this.scanForResult(
+      () -> this.getValidatedTransaction(signedLoanBrokerSet.hash(), LoanBrokerSet.class)
+    );
+    assertThat(validatedResult.metadata()
+      .orElseThrow(() -> new RuntimeException("Metadata is missing."))
+      .transactionResult()
+    ).isEqualTo(TransactionResultCodes.TEC_NO_PERMISSION);
+  }
+
+  /**
    * Waits until the given loan's next payment is overdue, i.e. until the validated ledger's close time has advanced
    * strictly past the loan's {@code NextPaymentDueDate}.
    *
@@ -1335,8 +1430,8 @@ public class LendingProtocolIT extends AbstractIT {
     // plus rippled's kLoanRedemptionBuffer), or the LoanSet submitted after this setup returns tecNO_PERMISSION.
     // StartDate is whenever LoanSet actually validates, which is after this method already waited past
     // SubscriptionDate and closed ledgers for LoanBrokerSet and LoanBrokerCoverDeposit, so a window sized to just
-    // the loan term leaves no slack for that setup latency. Pad it generously; VaultCreate allows up to
-    // MAX_INVESTMENT_PERIOD_SECONDS (~30 years), so there is ample room.
+    // the loan term leaves no slack for that setup latency. Pad it generously; xrpld allows an investment period
+    // of up to VaultCreate.MAX_INVESTMENT_PERIOD_SECONDS (~30 years), so there is ample room.
     final UnsignedLong subscriptionDate = instantToXrpTimestamp(getMinExpirationTime().plus(Duration.ofSeconds(60)));
     final UnsignedLong redemptionDate = subscriptionDate.plus(
       VaultCreate.MIN_INVESTMENT_PERIOD_SECONDS.plus(UnsignedLong.valueOf(3600))
@@ -1375,7 +1470,8 @@ public class LendingProtocolIT extends AbstractIT {
     assertThat(vault.vaultKind()).isEqualTo(VaultKind.CLOSED_ENDED);
     assertThat(vault.subscriptionDate()).hasValue(subscriptionDate);
     assertThat(vault.redemptionDate()).hasValue(redemptionDate);
-    assertThat(vault.leVersion()).isEqualTo(UnsignedInteger.ONE);
+    // See lendingProtocolLifecycle() for why this asserts a floor rather than an exact LEVersion.
+    assertThat(vault.leVersion().longValue()).isGreaterThanOrEqualTo(1L);
     final Hash256 vaultId = vault.index();
 
     final AccountInfoResult depositorAccountInfo = this.scanForResult(

@@ -513,6 +513,14 @@ class CurrencyAmountTest extends AbstractJsonTest {
   }
 
   @Test
+  void deserializeMptCurrencyAmountWithNullIssuanceIdThrows() {
+    String json = "{\"amount\": {\"mpt_issuance_id\": null, \"value\": \"100\"}}";
+    assertThatThrownBy(() -> objectMapper.readValue(json, CurrencyAmountWrapper.class))
+      .isInstanceOf(JsonProcessingException.class)
+      .hasMessageContaining("missing required field \"mpt_issuance_id\"");
+  }
+
+  @Test
   void deserializeMptCurrencyAmountWithEmptyValueThrows() {
     String json = "{\"amount\": {\"mpt_issuance_id\": \"00000143A58DCB491FD36A15A7D3172E6A9F088A5478BA41\"," +
       " \"value\": \"\"}}";

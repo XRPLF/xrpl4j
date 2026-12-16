@@ -63,8 +63,10 @@ public class AccountTransactionsTransactionDeserializer extends StdDeserializer<
     ObjectMapper objectMapper = (ObjectMapper) jsonParser.getCodec();
     ObjectNode node = objectMapper.readTree(jsonParser);
 
-    long ledgerIndex = node.get("ledger_index").asLong(-1L);
-    String hash = node.get("hash").asText();
+    UnsignedInteger ledgerIndex = RequiredFields.requireUnsignedInteger(
+      jsonParser, node, "ledger_index", AccountTransactionsTransaction.class
+    );
+    String hash = RequiredFields.require(jsonParser, node, "hash", AccountTransactionsTransaction.class).asText();
     Optional<UnsignedLong> closeDate = Optional.ofNullable(node.get("date"))
       .map(JsonNode::asLong)
       .map(UnsignedLong::valueOf);
@@ -73,11 +75,11 @@ public class AccountTransactionsTransactionDeserializer extends StdDeserializer<
     // get added to the Transaction.unknownFields Map. To prevent that, we simply remove them from the JSON, because
     // they should only show up in AccountTransactionsTransaction
     node.remove(EXTRA_TRANSACTION_FIELDS);
-    Transaction transaction = objectMapper.readValue(node.toString(), Transaction.class);
+    Transaction transaction = objectMapper.treeToValue(node, Transaction.class);
 
     return AccountTransactionsTransaction.builder()
       .transaction(transaction)
-      .ledgerIndex(LedgerIndex.of(UnsignedInteger.valueOf(ledgerIndex)))
+      .ledgerIndex(LedgerIndex.of(ledgerIndex))
       .hash(Hash256.of(hash))
       .closeDate(closeDate)
       .build();

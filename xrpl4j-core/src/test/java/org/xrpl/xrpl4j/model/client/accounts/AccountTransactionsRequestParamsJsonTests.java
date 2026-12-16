@@ -20,10 +20,13 @@ package org.xrpl.xrpl4j.model.client.accounts;
  * =========================LICENSE_END==================================
  */
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.fasterxml.jackson.core.JsonParseException;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.primitives.UnsignedInteger;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
@@ -208,5 +211,33 @@ public class AccountTransactionsRequestParamsJsonTests extends AbstractJsonTest 
       () -> objectMapper.readValue(json, AccountTransactionsRequestParams.class),
       "Unrecognized LedgerIndex shortcut 'never'."
     );
+  }
+
+  @Test
+  void testJsonWithMissingAccount() {
+    String json = "{\"forward\": false, \"limit\": 2}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(json, AccountTransactionsRequestParams.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'account'.");
+  }
+
+  @Test
+  void testJsonWithNullAccount() {
+    String json = "{\"account\": null, \"forward\": false}";
+
+    assertThatThrownBy(() -> objectMapper.readValue(json, AccountTransactionsRequestParams.class))
+      .isInstanceOf(MismatchedInputException.class)
+      .hasMessageContaining("Missing required field 'account'.");
+  }
+
+  @Test
+  void testJsonWithMissingForwardDefaultsToFalse() throws JsonProcessingException {
+    String json = "{\"account\": \"rLNaPoKeeBjZe2qs6x52yVPZpZ8td4dc6w\"}";
+
+    AccountTransactionsRequestParams params = objectMapper.readValue(json, AccountTransactionsRequestParams.class);
+
+    assertThat(params.forward()).isFalse();
+    assertThat(params.account()).isEqualTo(Address.of("rLNaPoKeeBjZe2qs6x52yVPZpZ8td4dc6w"));
   }
 }

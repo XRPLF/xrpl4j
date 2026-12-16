@@ -62,7 +62,9 @@ Version 7.0.0 introduces several breaking changes:
     out-of-range field header and on an out-of-range IOU amount.
 25. **Binary codec accepts symbols in 3-character currency codes** — `CurrencyType` now allows the symbols
     `<>(){}[]|?!@#$%^&*` that xrpld allows, so a code such as `$$$` encodes and decodes as 3 characters instead of hex.
-26. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer encodes a zero
+26. **`SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`** — the accessor and its builder method
+    are renamed to match `SubmitResult`; the JSON property is still `tx_json`.
+27. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer encodes a zero
     amount with the sign bit cleared, and an MPT zero with the sign bit cleared decodes to `"0"`.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
@@ -1082,7 +1084,33 @@ A decoded 3-character currency code is therefore no longer always alphanumeric. 
 against a pattern such as `[A-Za-z0-9]{3}`, or that places one unescaped into a URL, HTML, a file name, or a query,
 should allow for the symbols `<>(){}[]|?!@#$%^&*`.
 
-### 26. `"-0"` XRP and MPT amounts encode as canonical positive zero
+### 26. `SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`
+
+`SubmitMultiSignedResult.transaction()` returns a `TransactionResult<TxnType>`, not a `Transaction`, so it has been
+renamed to `transactionResult()`. This matches the equivalent accessor on `SubmitResult`. The builder method on
+`ImmutableSubmitMultiSignedResult.Builder` is renamed the same way. There is no deprecated `transaction()` alias.
+
+The JSON property is unchanged: the value is still read from and written to `tx_json`, so the `submit_multisigned`
+response from xrpld deserializes exactly as before.
+
+**Migration:**
+
+```java
+SubmitMultiSignedResult<Payment> result = xrplClient.submitMultisigned(multiSignedPayment);
+
+// Before (v6.x.x):
+Hash256 hash = result.transaction().hash();
+Payment payment = result.transaction().transaction();
+
+// After (v7.0.0):
+Hash256 hash = result.transactionResult().hash();
+Payment payment = result.transactionResult().transaction();
+```
+
+Code that builds a `SubmitMultiSignedResult` directly (for example, in a test) must call
+`.transactionResult(...)` on the builder instead of `.transaction(...)`.
+
+### 27. `"-0"` XRP and MPT amounts encode as canonical positive zero
 
 The binary codec previously carried the leading `-` of a zero amount into the encoded sign bit. An XRP amount of
 `"-0"` encoded as `0000000000000000`, and an MPT amount with a `value` of `"-0"` encoded with a leading byte of

@@ -86,6 +86,6 @@ public interface SubmitMultiSignedResult<TxnType extends Transaction> extends Xr
    * @return A {@link TransactionResult}.
    */
   @JsonProperty("tx_json")
-  TransactionResult<TxnType> transaction();
+  TransactionResult<TxnType> transactionResult();
 
 }

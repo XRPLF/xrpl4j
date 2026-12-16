@@ -189,6 +189,89 @@ public class VaultCreateJsonTest extends AbstractJsonTest {
     assertCanSerializeAndDeserialize(vaultCreate, json);
   }
 
+  /**
+   * A closed-ended vault whose investment period is 60 seconds — xrpld's original {@code kMinInvestmentPeriod},
+   * since raised to 180 — must still round-trip. {@link VaultCreate}'s {@code @Value.Check} runs on deserialization,
+   * so enforcing a numeric bound there would make this (and any {@code account_tx} page containing it) unparseable
+   * by an already-released version of xrpl4j whenever xrpld moves the bound again.
+   */
+  @Test
+  public void testVaultCreateJsonWithInvestmentPeriodBelowCurrentMinimum()
+    throws JsonProcessingException, JSONException {
+    VaultCreate vaultCreate = VaultCreate.builder()
+      .account(Address.of("rJVUeRqDFNs2xqA7ncVE6ZoAhPUoaJJSQm"))
+      .fee(XrpCurrencyAmount.ofDrops(10))
+      .sequence(UnsignedInteger.valueOf(1))
+      .asset(Issue.XRP)
+      .vaultKind(VaultKind.CLOSED_ENDED)
+      .subscriptionDate(UnsignedLong.valueOf(1000))
+      .redemptionDate(UnsignedLong.valueOf(1060))
+      .signingPublicKey(
+        PublicKey.fromBase16EncodedPublicKey("02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC")
+      )
+      .build();
+
+    String json = "{" +
+      "  \"Account\": \"rJVUeRqDFNs2xqA7ncVE6ZoAhPUoaJJSQm\"," +
+      "  \"Asset\": {" +
+      "    \"currency\": \"XRP\"" +
+      "  }," +
+      "  \"VaultKind\": 1," +
+      "  \"SubscriptionDate\": 1000," +
+      "  \"RedemptionDate\": 1060," +
+      "  \"Fee\": \"10\"," +
+      "  \"Sequence\": 1," +
+      "  \"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
+      "  \"TransactionType\": \"VaultCreate\"" +
+      "}";
+
+    assertCanSerializeAndDeserialize(vaultCreate, json);
+  }
+
+  /**
+   * The above-maximum counterpart to
+   * {@link #testVaultCreateJsonWithInvestmentPeriodBelowCurrentMinimum()}. An investment period longer than
+   * xrpld's current {@code kMaxInvestmentPeriod} must round-trip for the same reason: xrpl4j must be able to read
+   * back whatever xrpld accepted, whether or not it would accept it today.
+   */
+  @Test
+  public void testVaultCreateJsonWithInvestmentPeriodAboveCurrentMaximum()
+    throws JsonProcessingException, JSONException {
+    final UnsignedLong subscriptionDate = UnsignedLong.valueOf(1000);
+    final UnsignedLong redemptionDate = subscriptionDate
+      .plus(VaultCreate.MAX_INVESTMENT_PERIOD_SECONDS)
+      .plus(UnsignedLong.ONE);
+
+    VaultCreate vaultCreate = VaultCreate.builder()
+      .account(Address.of("rJVUeRqDFNs2xqA7ncVE6ZoAhPUoaJJSQm"))
+      .fee(XrpCurrencyAmount.ofDrops(10))
+      .sequence(UnsignedInteger.valueOf(1))
+      .asset(Issue.XRP)
+      .vaultKind(VaultKind.CLOSED_ENDED)
+      .subscriptionDate(subscriptionDate)
+      .redemptionDate(redemptionDate)
+      .signingPublicKey(
+        PublicKey.fromBase16EncodedPublicKey("02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC")
+      )
+      .build();
+
+    String json = "{" +
+      "  \"Account\": \"rJVUeRqDFNs2xqA7ncVE6ZoAhPUoaJJSQm\"," +
+      "  \"Asset\": {" +
+      "    \"currency\": \"XRP\"" +
+      "  }," +
+      "  \"VaultKind\": 1," +
+      "  \"SubscriptionDate\": " + subscriptionDate + "," +
+      "  \"RedemptionDate\": " + redemptionDate + "," +
+      "  \"Fee\": \"10\"," +
+      "  \"Sequence\": 1," +
+      "  \"SigningPubKey\": \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
+      "  \"TransactionType\": \"VaultCreate\"" +
+      "}";
+
+    assertCanSerializeAndDeserialize(vaultCreate, json);
+  }
+
   @Test
   public void testVaultCreateJsonWithMptAsset() throws JsonProcessingException, JSONException {
     VaultCreate vaultCreate = VaultCreate.builder()

@@ -133,6 +133,22 @@ class JsonRpcClientTest {
   }
 
   @Test
+  void testCheckForErrorExposesErrorCode() {
+    hasError(true);
+    hasErrorMessage(true);
+
+    JsonRpcClientErrorException error = assertThrows(JsonRpcClientErrorException.class,
+      () -> jsonRpcClient.checkForError(jsonResponseNodeMock));
+    assertThat(error.errorCode()).hasValue("error_foo");
+  }
+
+  @Test
+  void testErrorCodeIsEmptyWhenNotConstructedFromAnErrorResponse() {
+    assertThat(new JsonRpcClientErrorException("Could not connect to client.").errorCode()).isEmpty();
+    assertThat(new JsonRpcClientErrorException(new RuntimeException("boom")).errorCode()).isEmpty();
+  }
+
+  @Test
   void testCheckForErrorWhenResponseHasAll() {
     hasError(true);
     hasErrorMessage(true);

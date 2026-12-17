@@ -66,6 +66,9 @@ Version 7.0.0 introduces several breaking changes:
     are renamed to match `SubmitResult`; the JSON property is still `tx_json`.
 27. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer encodes a zero
     amount with the sign bit cleared, and an MPT zero with the sign bit cleared decodes to `"0"`.
+28. **`XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive** — only a `txnNotFound`
+    error from the server is treated as "not found", and the protected `XrplClient.getValidatedTransaction()` now
+    throws `JsonRpcClientErrorException` for any other failure.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
 than breaking changes, and are described in
@@ -1151,6 +1154,47 @@ No code change is needed unless you compare encoded bytes or signing hashes agai
 version from a `"-0"` amount, or rely on decode-then-encode reproducing an MPT `0x20` zero.
 `MptCurrencyAmount.isNegative()` is a model-layer method and is not affected: it still returns `true` for a
 `value` of `"-0"`.
+
+### 28. `XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive
+
+`XrplClient.isFinal()` looks a transaction up with the `tx` method and, when it is not found, decides whether it has
+expired. Previously every `JsonRpcClientErrorException` from that lookup was treated as "not found". An error
+response such as `tooBusy`, or a response that could not be deserialized, could therefore lead to `EXPIRED` or
+`EXPIRED_WITH_SPENT_ACCOUNT_SEQUENCE` for a transaction that had in fact been validated, because a validated
+transaction advances the account sequence itself.
+
+Now only an error response whose `error` field is `txnNotFound` is treated as "not found". For any other
+`JsonRpcClientErrorException` from the lookup, `isFinal()` logs a warning and returns `FinalityStatus.NOT_FINAL`, as
+it already does when one of its other lookups throws that exception. In v6.x.x, some responses that could not be
+deserialized made `isFinal()` throw an unchecked exception instead; those now also return `NOT_FINAL`.
+
+`isFinal()` still catches only `JsonRpcClientErrorException`. A failure to reach the server is thrown by the
+underlying HTTP client as an unchecked exception and propagates to the caller, as it did in v6.x.x.
+
+To support this, `JsonRpcClientErrorException` has a new `errorCode()` accessor, which holds the `error` field of an
+error response and is empty for any other failure, and a new `(String errorCode, String errorMessage)` constructor.
+
+**Migration:**
+
+- Code that polls `isFinal()` needs no change, but should bound its polling: a transaction whose `tx` response can
+  never be read is reported as `NOT_FINAL` indefinitely, with a warning in the log on each attempt.
+- The protected method `XrplClient.getValidatedTransaction()` now declares `throws JsonRpcClientErrorException`. A
+  subclass that calls it must handle the exception. A subclass that overrides it compiles unchanged.
+- A custom `JsonRpcClient` that overrides `checkForError()` should construct its exceptions with the new two-argument
+  constructor. Otherwise `errorCode()` is empty and `isFinal()` reports `NOT_FINAL` for a transaction the server says
+  it cannot find, instead of going on to check whether it has expired.
+
+```java
+// Before (v6.x.x):
+Optional<? extends TransactionResult<? extends Transaction>> result = getValidatedTransaction(hash);
+
+// After (v7.0.0):
+try {
+  Optional<? extends TransactionResult<? extends Transaction>> result = getValidatedTransaction(hash);
+} catch (JsonRpcClientErrorException e) {
+  // The lookup was inconclusive; the transaction may or may not have been validated.
+}
+```
 
 ## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1
 

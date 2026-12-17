@@ -3,21 +3,16 @@ package org.xrpl.xrpl4j.model.transactions;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
-import com.google.common.annotations.Beta;
 import org.immutables.value.Value;
 import org.xrpl.xrpl4j.model.flags.Flags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 
 /**
  * Object mapping for the AMMCreate transaction.
- *
- * <p>This class will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject to
- * change.</p>
  */
 @Value.Immutable
 @JsonSerialize(as = ImmutableAmmCreate.class)
 @JsonDeserialize(as = ImmutableAmmCreate.class)
-@Beta
 public interface AmmCreate extends Transaction {
 
   /**

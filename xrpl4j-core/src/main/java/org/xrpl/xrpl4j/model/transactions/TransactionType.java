@@ -204,101 +204,57 @@ public enum TransactionType {
 
   /**
    * The {@link TransactionType} for the {@link Clawback} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the Clawback amendment is enabled on mainnet. Its API is
-   * subject to change.</p>
    */
-  @Beta
   CLAWBACK("Clawback"),
 
   /**
    * The {@link TransactionType} for the {@link AmmBid} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject to
-   * change.</p>
    */
-  @Beta
   AMM_BID("AMMBid"),
 
   /**
    * The {@link TransactionType} for the {@link AmmCreate} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject to
-   * change.</p>
    */
-  @Beta
   AMM_CREATE("AMMCreate"),
 
   /**
    * The {@link TransactionType} for the {@link AmmDeposit} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject to
-   * change.</p>
    */
-  @Beta
   AMM_DEPOSIT("AMMDeposit"),
 
   /**
    * The {@link TransactionType} for the {@link AmmVote} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject to
-   * change.</p>
    */
-  @Beta
   AMM_VOTE("AMMVote"),
 
   /**
    * The {@link TransactionType} for the {@link AmmWithdraw} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject to
-   * change.</p>
    */
-  @Beta
   AMM_WITHDRAW("AMMWithdraw"),
 
   /**
    * The {@link TransactionType} for the {@link AmmDelete} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject to
-   * change.</p>
    */
-  @Beta
   AMM_DELETE("AMMDelete"),
 
   /**
    * The {@link TransactionType} for the {@link DidSet} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the featureDID amendment is enabled on mainnet. Its API
-   * is subject to change.</p>
    */
-  @Beta
   DID_SET("DIDSet"),
 
   /**
    * The {@link TransactionType} for the {@link DidDelete} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the featureDID amendment is enabled on mainnet. Its API
-   * is subject to change.</p>
    */
-  @Beta
   DID_DELETE("DIDDelete"),
 
   /**
    * The {@link TransactionType} for the {@link OracleSet} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the featurePriceOracle amendment is enabled on mainnet. Its API
-   * is subject to change.</p>
    */
-  @Beta
   ORACLE_SET("OracleSet"),
 
   /**
    * The {@link TransactionType} for the {@link OracleDelete} transaction.
-   *
-   * <p>This constant will be marked {@link Beta} until the featurePriceOracle amendment is enabled on mainnet. Its API
-   * is subject to change.</p>
    */
-  @Beta
   ORACLE_DELETE("OracleDelete"),
 
   /**
@@ -306,13 +262,9 @@ public enum TransactionType {
    */
   AMM_CLAWBACK("AMMClawback"),
 
-  @Beta
   MPT_ISSUANCE_CREATE("MPTokenIssuanceCreate"),
-  @Beta
   MPT_ISSUANCE_DESTROY("MPTokenIssuanceDestroy"),
-  @Beta
   MPT_ISSUANCE_SET("MPTokenIssuanceSet"),
-  @Beta
   MPT_AUTHORIZE("MPTokenAuthorize"),
 
   /**

@@ -86,11 +86,22 @@ public class BinaryParser {
   public static final int MAX_BYTE_VALUE = 256;
   // max value that can be represented in using two 8-bit bytes
   public static final int MAX_DOUBLE_BYTE_VALUE = 65536;
+  /**
+   * The deepest a field value may sit below the object being parsed. xrpld counts nesting the same way and rejects
+   * anything deeper (see {@code STObject.cpp} and {@code STVar.cpp}): the outermost object is at depth 0, every field
+   * value is one deeper than the object holding it, and every array element is one deeper than its array. The leaf
+   * fields of an object count too, so an object at this depth can only be empty.
+   */
+  public static final int MAX_NESTING_DEPTH = 10;
+
   // 1 byte encodes to 2 characters in hex
   private static final int BYTE_HEX_LENGTH = 2;
   private final String hex;
 
   private int cursor = 0;
+
+  // How many field values are being read on top of one another right now. See MAX_NESTING_DEPTH.
+  private int nestingDepth = 0;
 
   public BinaryParser(String hex) {
     this.hex = hex;
@@ -287,15 +298,28 @@ public class BinaryParser {
    * @param field The field that you want to get the associated value for.
    *
    * @return The value associated with the given field.
+   *
+   * @throws IllegalArgumentException if the value is nested more than {@link #MAX_NESTING_DEPTH} deep. When the value
+   *                                  is itself inside other values, this is the root cause of the
+   *                                  {@link RuntimeException} thrown.
    */
   public SerializedType readFieldValue(final FieldInstance field) {
     Objects.requireNonNull(field);
+
+    // Objects and arrays read their members through this method, so this is the one place that sees every level of
+    // nesting. Without a limit, a few kilobytes of nested arrays cost minutes of CPU or overflow the stack.
+    if (nestingDepth >= MAX_NESTING_DEPTH) {
+      throw new IllegalArgumentException(
+        "Maximum nesting depth of " + MAX_NESTING_DEPTH + " exceeded at field " + field.name()
+      );
+    }
 
     SerializedType type = this.typeForField(field);
     if (type == null) {
       throw new IllegalArgumentException("unsupported type " + type);
     }
 
+    nestingDepth++;
     try {
       if (field.isVariableLengthEncoded()) {
         int sizeHint = this.readVariableLengthLength();
@@ -305,6 +329,8 @@ public class BinaryParser {
       }
     } catch (Exception e) {
       throw new RuntimeException("could not instantiate field of type " + field.name(), e);
+    } finally {
+      nestingDepth--;
     }
   }
 

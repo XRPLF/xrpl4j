@@ -1276,6 +1276,7 @@ ObjectMapper mapper = JsonMapper.builder()
   .addModule(new Xrpl4jModule())
   // ... the other modules ObjectMapperFactory.create() registers
   .build();
+```
 
 ### 30. `XrplBinaryCodec.decode` rejects structurally invalid objects
 

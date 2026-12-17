@@ -430,6 +430,13 @@ public class XrplBinaryCodec {
    * @param encodedTransaction A {@link String} value, in hex, to decode to JSON.
    *
    * @return A JSON {@link String} representing the decoded encodedTransaction.
+   *
+   * @throws IllegalArgumentException if {@code encodedTransaction} is structurally invalid: it contains an object
+   *                                  end marker at the top level, an object in it contains the same field more than
+   *                                  once or contains an array end marker, an array in it contains anything other
+   *                                  than objects, or a field's value is not valid for the field's type.
+   *                                  {@code xrpld} rejects all of these, so none can occur in a validated
+   *                                  transaction.
    */
   public String decode(String encodedTransaction) {
     final String nonSignPrefixHex;
@@ -444,7 +451,7 @@ public class XrplBinaryCodec {
     } else {
       nonSignPrefixHex = encodedTransaction;
     }
-    return new BinaryParser(nonSignPrefixHex).readType(STObjectType.class)
+    return new STObjectType().fromTopLevelParser(new BinaryParser(nonSignPrefixHex))
       .toJson()
       .toString();
   }

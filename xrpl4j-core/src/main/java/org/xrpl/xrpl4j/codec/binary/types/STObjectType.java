@@ -41,10 +41,12 @@ import org.xrpl.xrpl4j.model.transactions.Address;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -54,8 +56,8 @@ import java.util.stream.Collectors;
 public class STObjectType extends SerializedType<STObjectType> {
 
   public static final String OBJECT_END_MARKER_HEX = "E1";
-  private static final String OBJECT_END_MARKER = "ObjectEndMarker";
-  private static final String ST_OBJECT = "STObject";
+  static final String OBJECT_END_MARKER = "ObjectEndMarker";
+  static final String ST_OBJECT = "STObject";
   private static final DefinitionsService definitionsService = DefinitionsService.getInstance();
 
   public STObjectType() {
@@ -66,16 +68,55 @@ public class STObjectType extends SerializedType<STObjectType> {
     super(list);
   }
 
+  /**
+   * Reads an object that is nested inside another object or array. Reading stops at this object's end marker, which
+   * must be present. This mirrors {@code xrpld}, which rejects a nested object that has no end marker.
+   *
+   * @param parser The {@link BinaryParser} to read from.
+   *
+   * @return An {@link STObjectType}.
+   *
+   * @throws IllegalArgumentException if the parser runs out of bytes before the object's end marker, or if the
+   *                                  object contains the same field more than once or contains an array end marker.
+   */
   @Override
   public STObjectType fromParser(BinaryParser parser) {
+    return readObject(parser, false);
+  }
+
+  /**
+   * Reads an object that is not nested inside anything else, such as a transaction or a ledger entry. Such an object
+   * has no end marker, so every byte of the parser must belong to it. This mirrors {@code xrpld}, which rejects a
+   * transaction that contains an object end marker at the top level.
+   *
+   * @param parser The {@link BinaryParser} to read from.
+   *
+   * @return An {@link STObjectType}.
+   *
+   * @throws IllegalArgumentException if an object end marker is encountered at the top level, or if the object
+   *                                  contains the same field more than once or contains an array end marker.
+   */
+  public STObjectType fromTopLevelParser(BinaryParser parser) {
+    return readObject(parser, true);
+  }
+
+  private STObjectType readObject(BinaryParser parser, boolean topLevel) {
     UnsignedByteArray byteArray = UnsignedByteArray.empty();
     BinarySerializer serializer = new BinarySerializer(byteArray);
+    Set<String> fieldNames = new HashSet<>();
+    boolean reachedEndMarker = false;
 
     while (parser.hasMore()) {
       FieldInstance field = parser.readField().orElseThrow(() -> new IllegalArgumentException("bad field encountered"));
       if (field.name().equals(OBJECT_END_MARKER)) {
+        if (topLevel) {
+          throw new IllegalArgumentException("Encountered an object end marker at the top level of an object.");
+        }
+        reachedEndMarker = true;
         break;
       }
+      checkNotArrayEndMarker(field);
+      checkNotDuplicate(fieldNames, field);
 
       SerializedType<?> associatedValue = parser.readFieldValue(field);
       serializer.writeFieldAndValue(field, associatedValue);
@@ -83,7 +124,36 @@ public class STObjectType extends SerializedType<STObjectType> {
         serializer.put(OBJECT_END_MARKER_HEX);
       }
     }
+    // Like xrpld, a nested object must end with an end marker. Only a top-level object has none.
+    if (!topLevel && !reachedEndMarker) {
+      throw new IllegalArgumentException("Missing end-of-object marker.");
+    }
     return new STObjectType(byteArray);
+  }
+
+  /**
+   * Rejects an array end marker, which is only valid as the terminator of an array. This mirrors {@code xrpld}, which
+   * rejects an object that contains one.
+   *
+   * @param field The {@link FieldInstance} that was just read.
+   */
+  private static void checkNotArrayEndMarker(FieldInstance field) {
+    if (field.name().equals(STArrayType.ARRAY_END_MARKER_NAME)) {
+      throw new IllegalArgumentException("Encountered an array end marker inside an object.");
+    }
+  }
+
+  /**
+   * Records {@code field} as seen, and rejects it if this object has already had a field with the same name. This
+   * mirrors {@code xrpld}, which treats the absence of duplicate fields in a deserialized object as an invariant.
+   *
+   * @param fieldNames The names of the fields read from this object so far.
+   * @param field      The {@link FieldInstance} that was just read.
+   */
+  private static void checkNotDuplicate(Set<String> fieldNames, FieldInstance field) {
+    if (!fieldNames.add(field.name())) {
+      throw new IllegalArgumentException("Duplicate field detected: " + field.name());
+    }
   }
 
   @Override
@@ -206,15 +276,23 @@ public class STObjectType extends SerializedType<STObjectType> {
    * Return this object as JSON.
    *
    * @return A {@link JsonNode}.
+   *
+   * @throws IllegalArgumentException if this object contains the same field more than once, or contains an object end
+   *                                  marker or an array end marker.
    */
   public JsonNode toJson() {
     BinaryParser parser = new BinaryParser(this.toString());
     Map<String, JsonNode> objectMap = new LinkedHashMap<>();
+    Set<String> fieldNames = new HashSet<>();
     while (parser.hasMore()) {
       FieldInstance field = parser.readField().orElseThrow(() -> new IllegalArgumentException("bad field encountered"));
       if (field.name().equals(OBJECT_END_MARKER)) {
-        break;
+        // This object's bytes never include its own end marker, and the end marker of a nested object is consumed
+        // when that nested object is read. Stopping here would silently drop the bytes that follow.
+        throw new IllegalArgumentException("Encountered an object end marker inside an object.");
       }
+      checkNotArrayEndMarker(field);
+      checkNotDuplicate(fieldNames, field);
       JsonNode value = parser.readFieldValue(field).toJson(field);
       JsonNode mapped = definitionsService.mapFieldRawValueToSpecialization(field.name(), value.asText())
         .map(TextNode::new)

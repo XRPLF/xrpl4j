@@ -72,6 +72,11 @@ Version 7.0.0 introduces several breaking changes:
 29. **JSON keys are matched case-sensitively and duplicate keys are rejected** — a key such as `destination` no longer
     binds to `Destination`, and a JSON object that repeats a key throws `JsonProcessingException` in both
     `ObjectMapperFactory.create()` and `XrplBinaryCodec`.
+30. **`XrplBinaryCodec.decode` rejects structurally invalid objects** — a top-level object end marker, a duplicated
+    field, an array end marker inside an object, a non-object array element, and a nested object or array with no end
+    marker now throw `IllegalArgumentException`.
+31. **`BinaryParser` no longer wraps `IllegalArgumentException`** — `readFieldValue` and `readType` let it propagate,
+    so `XrplBinaryCodec.decode` reports invalid input with the original exception.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
 than breaking changes, and are described in
@@ -521,11 +526,9 @@ callers that catch `RuntimeException` never saw it. `BinarySerializer.encodeVari
 (`new Error("Overflow error")`) for payloads longer than 918,744 bytes. Both sites now throw
 `IllegalArgumentException` with the same messages.
 
-A direct caller of either method sees the `IllegalArgumentException` on the stack. Through `XrplBinaryCodec.decode`,
-each enclosing `readFieldValue` and `readType` call on the field's path wraps the `IllegalArgumentException` in a
-`RuntimeException` carrying the field or serialized-type name, so the cause chain carries one or more such wraps. Follow
-`getCause()` until the `IllegalArgumentException` to inspect it. On the encode path, `XrplBinaryCodec.encode`
-surfaces the overflow `IllegalArgumentException` directly.
+A direct caller of either method sees the `IllegalArgumentException` on the stack. `XrplBinaryCodec.decode` also
+surfaces it directly, because `readFieldValue` and `readType` no longer wrap an `IllegalArgumentException` (see
+section 31). On the encode path, `XrplBinaryCodec.encode` surfaces the overflow `IllegalArgumentException` directly.
 
 **Migration (direct caller):**
 
@@ -579,9 +582,9 @@ A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format c
 `IllegalArgumentException` for a 3-byte prefix above 918,744 instead of returning the length, so decoding a blob that
 contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
 
-A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
-more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
-these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
+A direct caller sees the `IllegalArgumentException` itself, and so does a caller of `XrplBinaryCodec.decode` (see
+section 31). Because the parser now rejects these prefixes first, a decode can no longer reach `BinarySerializer`'s
+encode-overflow check for them.
 
 ### 13. XRP drops amounts now reject non-standard formats
 
@@ -727,8 +730,7 @@ Two types peek while decoding, so this is the exception that truncated input now
   ends up here.
 - `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
 
-Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
-described in section 10; follow `getCause()` to reach it.
+`XrplBinaryCodec.decode` throws the same `IllegalArgumentException` directly (see section 31).
 
 `BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
 past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
@@ -1031,9 +1033,7 @@ amount whose precision or exponent is out of range, and `new Error("Decimal plac
 the check that follows it. All four sites now throw `IllegalArgumentException` with the same messages, as the sites in
 section 10 do.
 
-Through `XrplBinaryCodec.decode`, a field header error arrives wrapped in a `RuntimeException` that names the
-serialized type, with the `IllegalArgumentException` in its cause chain. An out-of-range IOU amount arrives as the
-`IllegalArgumentException` itself.
+`XrplBinaryCodec.decode` throws the same `IllegalArgumentException` directly in all four cases (see section 31).
 
 **Migration:**
 
@@ -1048,7 +1048,7 @@ try {
 // After (v7.0.0):
 try {
   XrplBinaryCodec.getInstance().decode(hex);
-} catch (RuntimeException e) {
+} catch (IllegalArgumentException e) {
   // handle malformed input
 }
 ```
@@ -1276,6 +1276,79 @@ ObjectMapper mapper = JsonMapper.builder()
   .addModule(new Xrpl4jModule())
   // ... the other modules ObjectMapperFactory.create() registers
   .build();
+
+### 30. `XrplBinaryCodec.decode` rejects structurally invalid objects
+
+`XrplBinaryCodec.decode` previously accepted several byte layouts that xrpld rejects when it deserializes an
+object, and returned JSON that did not describe the bytes faithfully. Each of these now throws
+`IllegalArgumentException`:
+
+| Input                                                    | v6.x.x behavior                                         |
+|----------------------------------------------------------|---------------------------------------------------------|
+| Object end marker (`E1`) at the top level                | Parsing stopped there; any bytes after it were dropped  |
+| The same field twice in one object, at any nesting depth | The last occurrence replaced the earlier one            |
+| Array end marker (`F1`) inside an object                 | Read as an array-typed field named `ArrayEndMarker`     |
+| Object end marker inside an array                        | Read as an array element                                |
+| A field of any type other than object inside an array    | Read as an array element, then re-read as an object     |
+| A nested object that ends before its end marker (`E1`)   | Read as if the end marker were present                  |
+| An array that ends before its end marker (`F1`)          | Read as if the end marker were present                  |
+
+`STObjectType.toJson` also rejects an object end marker anywhere in the object's own bytes; previously it stopped
+there and dropped the bytes after it.
+
+Because the top-level object must now be read to the last byte, `decode` never returns a result for a blob it has only
+partly consumed. The same checks apply to `STObjectType.fromParser`, `STObjectType.toJson`,
+`STArrayType.fromParser` and `STArrayType.toJson`. `STObjectType.fromParser` still stops at an object end marker,
+because it reads nested objects; the new `STObjectType.fromTopLevelParser` is the variant that rejects one.
+
+Canonical field order is still not required. xrpld does not require it when it deserializes a transaction, so a
+field that is out of order but not duplicated decodes as before.
+
+xrpld 3.5.0 rejects all seven layouts. Earlier versions of xrpld accept a nested object or array that has no end
+marker, and check for a top-level object end marker only in transactions; `decode` is stricter than those versions
+there. xrpld always writes the end markers when it serializes an object, so a transaction, ledger entry or metadata
+blob returned by a server of any version is not affected.
+
+**Migration:** no change is needed to decode well-formed input. Code that passes `decode` output on to other systems
+can treat the new `IllegalArgumentException` as a malformed blob.
+
+### 31. `BinaryParser` no longer wraps `IllegalArgumentException`
+
+`BinaryParser.readFieldValue` and `BinaryParser.readType` previously caught every exception thrown while reading a
+value and rethrew it as `RuntimeException("could not instantiate field of type ...")`. Through
+`XrplBinaryCodec.decode`, a field nested inside objects and arrays was wrapped once per level, so the exception that
+described the problem sat one or more `getCause()` calls deep.
+
+Both methods now let an `IllegalArgumentException` propagate unchanged. `XrplBinaryCodec.decode` therefore throws
+the original `IllegalArgumentException`, with its original message, for input that is invalid for a field's type.
+This includes a blob that ends in the middle of a field (section 14) and a malformed field header (section 24). An
+exception of any other type is still wrapped in a `RuntimeException` with the original exception as its cause.
+
+`IllegalArgumentException` is a `RuntimeException`, so `catch (RuntimeException e)` still catches it. Only code that
+reads the wrapper's message or walks the cause chain needs to change.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): the IllegalArgumentException was one or more causes deep
+try {
+  binaryCodec.decode(hex);
+} catch (RuntimeException e) {
+  Throwable cause = e;
+  while (cause.getCause() != null) {
+    cause = cause.getCause();
+  }
+  if (cause instanceof IllegalArgumentException) {
+    // handle invalid input
+  }
+}
+
+// After (v7.0.0): it is thrown directly
+try {
+  binaryCodec.decode(hex);
+} catch (IllegalArgumentException e) {
+  // handle invalid input
+}
 ```
 
 ## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1

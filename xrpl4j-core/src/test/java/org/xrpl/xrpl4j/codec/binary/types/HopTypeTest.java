@@ -27,11 +27,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.codec.binary.BinaryCodecObjectMapperFactory;
+import org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser;
 
 class HopTypeTest {
 
   private static final ObjectMapper objectMapper = BinaryCodecObjectMapperFactory.getObjectMapper();
   private static final HopType codec = new HopType();
+  // The 20-byte AccountID of rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw.
+  private static final String ISSUER_ACCOUNT_ID_HEX = "8B1CE810C13D6F337DAC85863B3D70265A24DF44";
+  private static final String USD_CURRENCY_HEX = "0000000000000000000000005553440000000000";
 
   @Test
   void issuerFieldPreservedOnRoundTrip() throws JsonProcessingException {
@@ -55,6 +59,29 @@ class HopTypeTest {
     assertThat(outputHop.account()).isPresent();
     assertThat(outputHop.account().get().asText()).isEqualTo("r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59");
     assertThat(outputHop.issuer().get().asText()).isEqualTo("rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw");
+  }
+
+  @Test
+  void issuerOnlyHopRoundTripsFromBinary() throws JsonProcessingException {
+    String hex = "20" + ISSUER_ACCOUNT_ID_HEX;
+
+    JsonNode json = codec.fromParser(new BinaryParser(hex)).toJson();
+
+    assertThat(json.has("account")).isFalse();
+    assertThat(json.get("issuer").asText()).isEqualTo("rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw");
+    assertThat(codec.fromJson(json).toHex()).isEqualTo(hex);
+  }
+
+  @Test
+  void currencyAndIssuerHopRoundTripsFromBinary() throws JsonProcessingException {
+    String hex = "30" + USD_CURRENCY_HEX + ISSUER_ACCOUNT_ID_HEX;
+
+    JsonNode json = codec.fromParser(new BinaryParser(hex)).toJson();
+
+    assertThat(json.has("account")).isFalse();
+    assertThat(json.get("currency").asText()).isEqualTo("USD");
+    assertThat(json.get("issuer").asText()).isEqualTo("rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw");
+    assertThat(codec.fromJson(json).toHex()).isEqualTo(hex);
   }
 
 }

@@ -87,7 +87,11 @@ public class XrplBinaryCodec {
    *
    * @return A {@link String} containing the hex-encoded representation of {@code json}.
    *
-   * @throws JsonProcessingException if {@code json} is not valid JSON.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encode(String json) throws JsonProcessingException {
     Objects.requireNonNull(json);
@@ -116,7 +120,11 @@ public class XrplBinaryCodec {
    *
    * @return hex encoded representations
    *
-   * @throws JsonProcessingException if JSON is not valid.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encodeForSigning(String json) throws JsonProcessingException {
     return encodeForSigning(json, TRX_SIGNATURE_PREFIX);
@@ -149,7 +157,11 @@ public class XrplBinaryCodec {
    *
    * @return hex encoded representation
    *
-   * @throws JsonProcessingException if JSON is not valid.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encodeForSigningCounterparty(String json) throws JsonProcessingException {
     return encodeForSigning(json, COUNTERPARTY_SIGNATURE_PREFIX);
@@ -165,7 +177,11 @@ public class XrplBinaryCodec {
    *
    * @return hex encoded representation
    *
-   * @throws JsonProcessingException if JSON is not valid.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encodeForSigningSponsor(String json) throws JsonProcessingException {
     return encodeForSigning(json, SPONSOR_SIGNATURE_PREFIX);
@@ -179,7 +195,11 @@ public class XrplBinaryCodec {
    *
    * @return hex encoded representations
    *
-   * @throws JsonProcessingException if JSON is not valid.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encodeForMultiSigning(String json, String xrpAccountId) throws JsonProcessingException {
     JsonNode node = BINARY_CODEC_OBJECT_MAPPER.readTree(json);
@@ -309,7 +329,11 @@ public class XrplBinaryCodec {
    *
    * @return hex encoded representation
    *
-   * @throws JsonProcessingException if JSON is not valid.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encodeForMultiSigningCounterparty(String json, String xrpAccountId) throws JsonProcessingException {
     return encodeForMultiSigningWithSigningPubKey(json, xrpAccountId, COUNTERPARTY_MULTI_SIGNATURE_PREFIX);
@@ -328,7 +352,11 @@ public class XrplBinaryCodec {
    *
    * @return hex encoded representation
    *
-   * @throws JsonProcessingException if JSON is not valid.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encodeForMultiSigningSponsor(String json, String xrpAccountId) throws JsonProcessingException {
     return encodeForMultiSigningWithSigningPubKey(json, xrpAccountId, SPONSOR_MULTI_SIGNATURE_PREFIX);
@@ -370,7 +398,11 @@ public class XrplBinaryCodec {
    *
    * @return The binary encoded JSON in hexadecimal form.
    *
-   * @throws JsonProcessingException If the JSON is not valid.
+   * @throws JsonProcessingException  if {@code json} is not valid JSON, or if any object in it contains the same key
+   *                                   more than once.
+   * @throws IllegalArgumentException  if a nested object (such as an amount, path step or issue) contains a key the
+   *                                   codec does not recognize, including one that differs from a known key only by
+   *                                   letter case.
    */
   public String encodeForSigningClaim(String json) throws JsonProcessingException {
     JsonNode node = BINARY_CODEC_OBJECT_MAPPER.readTree(json);
@@ -398,6 +430,13 @@ public class XrplBinaryCodec {
    * @param encodedTransaction A {@link String} value, in hex, to decode to JSON.
    *
    * @return A JSON {@link String} representing the decoded encodedTransaction.
+   *
+   * @throws IllegalArgumentException if {@code encodedTransaction} is structurally invalid: it contains an object
+   *                                  end marker at the top level, an object in it contains the same field more than
+   *                                  once or contains an array end marker, an array in it contains anything other
+   *                                  than objects, or a field's value is not valid for the field's type.
+   *                                  {@code xrpld} rejects all of these, so none can occur in a validated
+   *                                  transaction.
    */
   public String decode(String encodedTransaction) {
     final String nonSignPrefixHex;
@@ -412,7 +451,7 @@ public class XrplBinaryCodec {
     } else {
       nonSignPrefixHex = encodedTransaction;
     }
-    return new BinaryParser(nonSignPrefixHex).readType(STObjectType.class)
+    return new STObjectType().fromTopLevelParser(new BinaryParser(nonSignPrefixHex))
       .toJson()
       .toString();
   }

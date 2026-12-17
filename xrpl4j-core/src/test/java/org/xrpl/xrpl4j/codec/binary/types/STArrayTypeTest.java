@@ -21,8 +21,11 @@ package org.xrpl.xrpl4j.codec.binary.types;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
+import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
+import org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser;
 
 /**
  * Unit tests for {@link STArrayType}.
@@ -38,6 +41,8 @@ class STArrayTypeTest {
     "EA7C1F687474703A2F2F6578616D706C652E636F6D2F6D656D6F2F67656E657269637D0472656E74E1";
   private static final String JSON = "[" + MEMO + "," + MEMO + "]";
   private static final String HEX = MEMO_HEX + MEMO_HEX + STArrayType.ARRAY_END_MARKER_HEX;
+  // Sequence (UInt32, nth 4) with value 6.
+  private static final String SEQUENCE_HEX = "2400000006";
   private final STArrayType codec = new STArrayType();
 
   @Test
@@ -48,6 +53,55 @@ class STArrayTypeTest {
   @Test
   void encode() {
     assertThat(codec.fromJson(JSON).toHex()).isEqualTo(HEX);
+  }
+
+  @Test
+  void fromParserRejectsObjectEndMarker() {
+    BinaryParser parser = new BinaryParser(
+      MEMO_HEX + STObjectType.OBJECT_END_MARKER_HEX + STArrayType.ARRAY_END_MARKER_HEX
+    );
+
+    assertThatThrownBy(() -> codec.fromParser(parser))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("object end marker");
+  }
+
+  @Test
+  void fromParserRejectsNonObjectField() {
+    BinaryParser parser = new BinaryParser(SEQUENCE_HEX + STArrayType.ARRAY_END_MARKER_HEX);
+
+    assertThatThrownBy(() -> codec.fromParser(parser))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Array contains a field that is not an object: Sequence");
+  }
+
+  @Test
+  void toJsonRejectsNonObjectField() {
+    STArrayType array = new STArrayType(
+      UnsignedByteArray.fromHex(SEQUENCE_HEX + STArrayType.ARRAY_END_MARKER_HEX)
+    );
+
+    assertThatThrownBy(array::toJson)
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Array contains a field that is not an object: Sequence");
+  }
+
+  @Test
+  void fromParserRejectsMissingArrayEndMarker() {
+    BinaryParser parser = new BinaryParser(MEMO_HEX + MEMO_HEX);
+
+    assertThatThrownBy(() -> codec.fromParser(parser))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Missing end-of-array marker.");
+  }
+
+  @Test
+  void toJsonRejectsMissingArrayEndMarker() {
+    STArrayType array = new STArrayType(UnsignedByteArray.fromHex(MEMO_HEX + MEMO_HEX));
+
+    assertThatThrownBy(array::toJson)
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Missing end-of-array marker.");
   }
 
 }

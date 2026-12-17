@@ -62,11 +62,17 @@ class Xrpl4jAnnotationIntrospectorTest {
     assertThat(memo).isEqualTo(Memo.builder().memoData("ABC").build());
   }
 
+  /**
+   * A key that differs from a property name only by letter case is an unknown property, so it can never replace the
+   * value supplied under the canonical key.
+   */
   @Test
-  void xrpl4jTypeMatchesPropertiesCaseInsensitively() throws JsonProcessingException {
-    Memo memo = objectMapper.readValue("{\"memodata\":\"ABC\",\"MEMOTYPE\":\"DEF\"}", Memo.class);
+  void xrpl4jTypeMatchesPropertiesCaseSensitively() throws JsonProcessingException {
+    Memo memo = objectMapper.readValue(
+      "{\"MemoData\":\"ABC\",\"memodata\":\"FFF\",\"MEMOTYPE\":\"DEF\"}", Memo.class
+    );
 
-    assertThat(memo).isEqualTo(Memo.builder().memoData("ABC").memoType("DEF").build());
+    assertThat(memo).isEqualTo(Memo.builder().memoData("ABC").build());
   }
 
   @Test

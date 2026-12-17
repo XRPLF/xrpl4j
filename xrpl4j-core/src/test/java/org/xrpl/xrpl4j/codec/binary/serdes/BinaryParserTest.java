@@ -217,9 +217,8 @@ class BinaryParserTest {
   })
   void decodeSurfacesTruncationAtPeekAsIllegalArgumentException(String hex) {
     assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode(hex))
-      .isInstanceOf(RuntimeException.class)
-      .hasRootCauseInstanceOf(IllegalArgumentException.class)
-      .hasRootCauseMessage("tried to peek 1 byte(s) but only 0 remain");
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("tried to peek 1 byte(s) but only 0 remain");
   }
 
   /**
@@ -324,20 +323,18 @@ class BinaryParserTest {
     "73FF",     // SigningPubKey with a reserved VL first byte, top level
     "F9EA7DFF"  // Memos > Memo > MemoData with a reserved VL first byte
   })
-  void decodeSurfacesReservedFirstByteAsRuntimeException(String hex) {
+  void decodeSurfacesReservedFirstByteAsIllegalArgumentException(String hex) {
     assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode(hex))
-      .isInstanceOf(RuntimeException.class)
-      .hasRootCauseInstanceOf(IllegalArgumentException.class)
-      .hasRootCauseMessage("Invalid variable length indicator");
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Invalid variable length indicator");
   }
 
   @Test
-  void decodeSurfacesOversizeThreeByteLengthAsRuntimeException() {
+  void decodeSurfacesOversizeThreeByteLengthAsIllegalArgumentException() {
     // SigningPubKey whose 3-byte VL prefix (FED418) states 918,745 bytes, one above the maximum.
     assertThatThrownBy(() -> XrplBinaryCodec.getInstance().decode("73FED418"))
-      .isInstanceOf(RuntimeException.class)
-      .hasRootCauseInstanceOf(IllegalArgumentException.class)
-      .rootCause().hasMessageContaining("exceeds the maximum of 918744");
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessageContaining("exceeds the maximum of 918744");
   }
 
   /**

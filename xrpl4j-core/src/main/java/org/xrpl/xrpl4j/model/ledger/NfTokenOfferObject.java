@@ -109,6 +109,7 @@ public interface NfTokenOfferObject extends LedgerObject {
    *
    * @return The offer's expiration.
    */
+  @JsonProperty("Expiration")
   Optional<UnsignedInteger> expiration();
 
   /**

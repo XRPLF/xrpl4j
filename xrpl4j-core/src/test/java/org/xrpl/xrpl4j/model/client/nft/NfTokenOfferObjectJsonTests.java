@@ -141,4 +141,52 @@ public class NfTokenOfferObjectJsonTests extends AbstractJsonTest {
       .as("Flags value 0 (no lsfSellNFToken bit) must be reported as a buy offer")
       .isFalse();
   }
+
+  private static final String JSON_WITH_EXPIRATION = "{\n" +
+    "    \"Flags\": 1,\n" +
+    "    \"Amount\": \"10000\",\n" +
+    "    \"Expiration\": 750000000,\n" +
+    "    \"Owner\": \"rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW\",\n" +
+    "    \"NFTokenID\": \"000B013A95F14B0044F78A264E41713C64B5F89242540EE208C3098E00000D65\",\n" +
+    "    \"PreviousTxnID\": \"E3FE6EA3D48F0C2B639448020EA4F03D4F4F8FFDB243A852A0F59177921B4879\",\n" +
+    "    \"PreviousTxnLgrSeq\": 14090896,\n" +
+    "    \"index\": \"AEBABA4FAC212BF28E0F9A9C3788A47B085557EC5D1429E7A8266FB859C863B3\",\n" +
+    "    \"LedgerEntryType\": \"NFTokenOffer\"\n" +
+    "}";
+
+  @Test
+  public void testJsonWithExpiration() throws JsonProcessingException, JSONException {
+    NfTokenOfferObject object = NfTokenOfferObject.builder()
+      .amount(XrpCurrencyAmount.ofDrops(10000))
+      .expiration(UnsignedInteger.valueOf(750000000))
+      .owner(Address.of("rsA2LpzuawewSBQXkiju3YQTMzW13pAAdW"))
+      .previousTransactionId(Hash256.of("E3FE6EA3D48F0C2B639448020EA4F03D4F4F8FFDB243A852A0F59177921B4879"))
+      .previousTransactionLedgerSequence(UnsignedInteger.valueOf(14090896))
+      .nfTokenId(NfTokenId.of("000B013A95F14B0044F78A264E41713C64B5F89242540EE208C3098E00000D65"))
+      .flags(NfTokenOfferFlags.SELL_NFTOKEN)
+      .index(Hash256.of("AEBABA4FAC212BF28E0F9A9C3788A47B085557EC5D1429E7A8266FB859C863B3"))
+      .build();
+
+    assertCanSerializeAndDeserialize(object, JSON_WITH_EXPIRATION);
+  }
+
+  /**
+   * xrpld names the field {@code Expiration}. Reading that JSON directly, rather than xrpl4j's own output, verifies
+   * the expiration is not dropped as an unknown property.
+   */
+  @Test
+  public void deserializesExpirationAsNamedByXrpld() throws JsonProcessingException {
+    NfTokenOfferObject object = objectMapper.readValue(JSON_WITH_EXPIRATION, NfTokenOfferObject.class);
+
+    assertThat(object.expiration()).hasValue(UnsignedInteger.valueOf(750000000));
+  }
+
+  @Test
+  public void lowerCaseExpirationIsNotBound() throws JsonProcessingException {
+    String json = JSON_WITH_EXPIRATION.replace("\"Expiration\"", "\"expiration\"");
+
+    NfTokenOfferObject object = objectMapper.readValue(json, NfTokenOfferObject.class);
+
+    assertThat(object.expiration()).isEmpty();
+  }
 }

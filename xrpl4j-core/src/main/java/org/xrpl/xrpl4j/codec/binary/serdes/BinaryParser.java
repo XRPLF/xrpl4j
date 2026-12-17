@@ -261,10 +261,17 @@ public class BinaryParser {
    * @param <T>  A {@link SerializedType} to read as.
    *
    * @return The instance of the type read from the BinaryParser.
+   *
+   * @throws IllegalArgumentException if the bytes are not valid for {@code type}.
+   * @throws RuntimeException         if reading fails for any other reason, with the original exception as its
+   *                                  cause.
    */
   public <T extends SerializedType<T>> T readType(Class<T> type) {
     try {
       return type.getDeclaredConstructor().newInstance().fromParser(this);
+    } catch (IllegalArgumentException e) {
+      // The bytes are invalid for this type. Let the caller see the original exception and message.
+      throw e;
     } catch (Exception e) {
       throw new RuntimeException("could not instantiate field of type " + type.getName(), e);
     }
@@ -287,6 +294,10 @@ public class BinaryParser {
    * @param field The field that you want to get the associated value for.
    *
    * @return The value associated with the given field.
+   *
+   * @throws IllegalArgumentException if the bytes are not valid for the type of {@code field}.
+   * @throws RuntimeException         if reading fails for any other reason, with the original exception as its
+   *                                  cause.
    */
   public SerializedType readFieldValue(final FieldInstance field) {
     Objects.requireNonNull(field);
@@ -303,6 +314,9 @@ public class BinaryParser {
       } else {
         return type.fromParser(this);
       }
+    } catch (IllegalArgumentException e) {
+      // The bytes are invalid for this field's type. Let the caller see the original exception and message.
+      throw e;
     } catch (Exception e) {
       throw new RuntimeException("could not instantiate field of type " + field.name(), e);
     }

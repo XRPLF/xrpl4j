@@ -69,6 +69,14 @@ Version 7.0.0 introduces several breaking changes:
 28. **`XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive** — only a `txnNotFound`
     error from the server is treated as "not found", and the protected `XrplClient.getValidatedTransaction()` now
     throws `JsonRpcClientErrorException` for any other failure.
+29. **JSON keys are matched case-sensitively and duplicate keys are rejected** — a key such as `destination` no longer
+    binds to `Destination`, and a JSON object that repeats a key throws `JsonProcessingException` in both
+    `ObjectMapperFactory.create()` and `XrplBinaryCodec`.
+30. **`XrplBinaryCodec.decode` rejects structurally invalid objects** — a top-level object end marker, a duplicated
+    field, an array end marker inside an object, a non-object array element, and a nested object or array with no end
+    marker now throw `IllegalArgumentException`.
+31. **`BinaryParser` no longer wraps `IllegalArgumentException`** — `readFieldValue` and `readType` let it propagate,
+    so `XrplBinaryCodec.decode` reports invalid input with the original exception.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
 than breaking changes, and are described in
@@ -481,9 +489,11 @@ Previously, the mapper returned by `ObjectMapperFactory.create()` set several fe
 
 In v7.0.0 the factory configures none of these. The behaviors xrpl4j's own types rely on are instead supplied by
 `Xrpl4jModule` through a package-scoped `AnnotationIntrospector` that applies only to classes under
-`org.xrpl.xrpl4j`: `NON_EMPTY` inclusion, ignoring unknown properties, case-insensitive property matching, and
-plain-notation rendering of `BigDecimal` values. xrpl4j's JSON output and parsing are therefore unchanged in both
-directions. (`WRITE_DURATIONS_AS_TIMESTAMPS` is dropped outright; xrpl4j has no `Duration` fields.)
+`org.xrpl.xrpl4j`: `NON_EMPTY` inclusion, ignoring unknown properties, and plain-notation rendering of `BigDecimal`
+values. xrpl4j's JSON output is therefore unchanged. Case-insensitive property matching is the exception: it is no
+longer applied to any type, including xrpl4j's own (see
+[section 29](#29-json-keys-are-matched-case-sensitively-and-duplicate-keys-are-rejected)).
+(`WRITE_DURATIONS_AS_TIMESTAMPS` is dropped outright; xrpl4j has no `Duration` fields.)
 
 For your own types handled by the factory mapper, Jackson's defaults now apply:
 
@@ -503,8 +513,8 @@ If your own types relied on the previous behavior, either handle them with a sep
 public class MyDto { ... }
 ```
 
-If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries all of the above
-behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
+If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries the inclusion,
+unknown-property and `BigDecimal` behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
 `CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
 
 ### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
@@ -516,11 +526,9 @@ callers that catch `RuntimeException` never saw it. `BinarySerializer.encodeVari
 (`new Error("Overflow error")`) for payloads longer than 918,744 bytes. Both sites now throw
 `IllegalArgumentException` with the same messages.
 
-A direct caller of either method sees the `IllegalArgumentException` on the stack. Through `XrplBinaryCodec.decode`,
-each enclosing `readFieldValue` and `readType` call on the field's path wraps the `IllegalArgumentException` in a
-`RuntimeException` carrying the field or serialized-type name, so the cause chain carries one or more such wraps. Follow
-`getCause()` until the `IllegalArgumentException` to inspect it. On the encode path, `XrplBinaryCodec.encode`
-surfaces the overflow `IllegalArgumentException` directly.
+A direct caller of either method sees the `IllegalArgumentException` on the stack. `XrplBinaryCodec.decode` also
+surfaces it directly, because `readFieldValue` and `readType` no longer wrap an `IllegalArgumentException` (see
+section 31). On the encode path, `XrplBinaryCodec.encode` surfaces the overflow `IllegalArgumentException` directly.
 
 **Migration (direct caller):**
 
@@ -574,9 +582,9 @@ A 3-byte VL prefix can state lengths up to 929,984, but the XRPL binary format c
 `IllegalArgumentException` for a 3-byte prefix above 918,744 instead of returning the length, so decoding a blob that
 contains one fails. xrpld has rejected these prefixes on decode since 3.4.0.
 
-A direct caller sees the `IllegalArgumentException` itself. Through `XrplBinaryCodec.decode` it arrives wrapped in one or
-more `RuntimeException`s, as described in section 10; follow `getCause()` to reach it. Because the parser now rejects
-these prefixes first, a decode can no longer reach `BinarySerializer`'s encode-overflow check for them.
+A direct caller sees the `IllegalArgumentException` itself, and so does a caller of `XrplBinaryCodec.decode` (see
+section 31). Because the parser now rejects these prefixes first, a decode can no longer reach `BinarySerializer`'s
+encode-overflow check for them.
 
 ### 13. XRP drops amounts now reject non-standard formats
 
@@ -722,8 +730,7 @@ Two types peek while decoding, so this is the exception that truncated input now
   ends up here.
 - `PathType.fromParser` peeks after each hop. A path set that is cut off right after a hop ends up here.
 
-Through `XrplBinaryCodec.decode` the `IllegalArgumentException` arrives wrapped in one or more `RuntimeException`s, as
-described in section 10; follow `getCause()` to reach it.
+`XrplBinaryCodec.decode` throws the same `IllegalArgumentException` directly (see section 31).
 
 `BinaryParser.skip(int bytesToSkip)` previously moved the cursor by whatever it was given. It could move the cursor
 past the end of the buffer, or backwards for a negative argument. It now throws `IllegalArgumentException` in both
@@ -1026,9 +1033,7 @@ amount whose precision or exponent is out of range, and `new Error("Decimal plac
 the check that follows it. All four sites now throw `IllegalArgumentException` with the same messages, as the sites in
 section 10 do.
 
-Through `XrplBinaryCodec.decode`, a field header error arrives wrapped in a `RuntimeException` that names the
-serialized type, with the `IllegalArgumentException` in its cause chain. An out-of-range IOU amount arrives as the
-`IllegalArgumentException` itself.
+`XrplBinaryCodec.decode` throws the same `IllegalArgumentException` directly in all four cases (see section 31).
 
 **Migration:**
 
@@ -1043,7 +1048,7 @@ try {
 // After (v7.0.0):
 try {
   XrplBinaryCodec.getInstance().decode(hex);
-} catch (RuntimeException e) {
+} catch (IllegalArgumentException e) {
   // handle malformed input
 }
 ```
@@ -1196,6 +1201,157 @@ try {
 }
 ```
 
+### 29. JSON keys are matched case-sensitively and duplicate keys are rejected
+
+Two related behaviors of JSON input have changed. Both closed the same gap: a JSON document could name a field twice,
+and xrpl4j silently kept the last value. Applications that inspect a transaction's raw JSON and then deserialize it
+should upgrade, because the deserialized transaction could differ from the JSON they inspected.
+
+**Property names are matched case-sensitively.** Previously the mapper returned by `ObjectMapperFactory.create()`
+treated `destination`, `DESTINATION` and `Destination` as the same property of an xrpl4j type. In v7.0.0 only the
+exact name binds. Any other spelling is an unknown property. On most xrpl4j types an unknown property is ignored.
+A transaction is different, because it keeps unknown properties in `unknownFields()` and writes them back out when
+it is serialized: there, a key that differs from one of the transaction's own fields only by letter case is rejected
+with a `JsonMappingException`. Other unknown keys on a transaction are still kept in `unknownFields()`.
+
+```java
+String json = "{\"TransactionType\":\"Payment\", ... ,"
+  + "\"Destination\":\"rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH\",\"Amount\":\"1000\","
+  + "\"destination\":\"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\",\"amount\":\"100000000\"}";
+Payment payment = ObjectMapperFactory.create().readValue(json, Payment.class);
+
+// Before (v6.x.x): the lower-case keys replaced the canonical ones
+payment.destination();    // rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe
+payment.amount();         // 100000000 drops
+payment.unknownFields();  // {}
+
+// After (v7.0.0): the lower-case keys are rejected
+assertThatThrownBy(() -> ObjectMapperFactory.create().readValue(json, Payment.class))
+  .isInstanceOf(JsonMappingException.class)
+  .hasMessageContaining("only by letter case");
+```
+
+A transaction is rejected whether or not the canonical key is also present, so `destinationTag` with no
+`DestinationTag` fails too, rather than being dropped from the typed transaction and re-emitted from
+`unknownFields()`. This check applies to JSON being deserialized; it does not inspect entries you add yourself with
+a transaction builder's `putUnknownFields`.
+
+On types other than transactions a non-canonical spelling is ignored, so a required field supplied only that way
+fails to deserialize because the field is missing, and an optional one is left empty.
+
+`XrplBinaryCodec` matches the keys of nested objects (issued-currency and MPT amounts, path steps, issues and
+cross-chain bridges) case-sensitively as well. A nested object with a key in the wrong letter case, such as `VALUE`
+next to `value` in an amount, is rejected with an `IllegalArgumentException` whose root cause is Jackson's
+`UnrecognizedPropertyException`. Previously the codec bound both keys to the same field and encoded whichever came
+last. A top-level key the codec does not recognize, including a case variant such as `destination`, is not encoded,
+as before; the canonical key's value is the one that is encoded.
+
+**Duplicate keys are rejected.** A JSON object that contains the same key more than once, at any depth, now throws
+a `JsonProcessingException` with a message such as `Duplicate field 'Destination'`. The concrete type is
+`JsonParseException`, or a `JsonMappingException` when the duplicate is found while binding a nested property.
+Previously the last occurrence was used. This applies to:
+
+- every read through the mapper returned by `ObjectMapperFactory.create()`, including `readTree` and reads of your own
+  types. Duplicate detection is done by the JSON parser, which does not know which type is being bound, so unlike the
+  behaviors in section 9 it cannot be limited to xrpl4j types;
+- every `XrplBinaryCodec` method that accepts JSON (`encode`, `encodeForSigning`, `encodeForMultiSigning`, and so on).
+
+**Migration:**
+
+- Send xrpl4j the field names exactly as xrpld spells them. JSON produced by xrpld or by xrpl4j itself is expected to
+  already do so. One xrpl4j field relied on the old case-insensitive matching and has been corrected:
+  `NfTokenOfferObject.expiration()` and `MetaNfTokenOfferObject.expiration()` now read and write `Expiration`, as
+  xrpld names it. Before v7.0.0 xrpl4j wrote this field as `expiration`, so JSON of these two types that an earlier
+  xrpl4j version serialized and you stored no longer yields an expiration when read back. If you find another xrpld
+  field that no longer binds, please report it.
+- If you parse JSON from an untrusted source, treat a non-empty `unknownFields()` on a transaction as a signal worth
+  checking before signing. It can no longer hold a case variant of a known field, but it still holds any other key
+  xrpl4j does not model.
+- If you build your own mapper and register `Xrpl4jModule` on it, enable duplicate detection yourself; the module
+  cannot do so on your behalf:
+
+```java
+ObjectMapper mapper = JsonMapper.builder()
+  .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+  .addModule(new Xrpl4jModule())
+  // ... the other modules ObjectMapperFactory.create() registers
+  .build();
+```
+
+### 30. `XrplBinaryCodec.decode` rejects structurally invalid objects
+
+`XrplBinaryCodec.decode` previously accepted several byte layouts that xrpld rejects when it deserializes an
+object, and returned JSON that did not describe the bytes faithfully. Each of these now throws
+`IllegalArgumentException`:
+
+| Input                                                    | v6.x.x behavior                                         |
+|----------------------------------------------------------|---------------------------------------------------------|
+| Object end marker (`E1`) at the top level                | Parsing stopped there; any bytes after it were dropped  |
+| The same field twice in one object, at any nesting depth | The last occurrence replaced the earlier one            |
+| Array end marker (`F1`) inside an object                 | Read as an array-typed field named `ArrayEndMarker`     |
+| Object end marker inside an array                        | Read as an array element                                |
+| A field of any type other than object inside an array    | Read as an array element, then re-read as an object     |
+| A nested object that ends before its end marker (`E1`)   | Read as if the end marker were present                  |
+| An array that ends before its end marker (`F1`)          | Read as if the end marker were present                  |
+
+`STObjectType.toJson` also rejects an object end marker anywhere in the object's own bytes; previously it stopped
+there and dropped the bytes after it.
+
+Because the top-level object must now be read to the last byte, `decode` never returns a result for a blob it has only
+partly consumed. The same checks apply to `STObjectType.fromParser`, `STObjectType.toJson`,
+`STArrayType.fromParser` and `STArrayType.toJson`. `STObjectType.fromParser` still stops at an object end marker,
+because it reads nested objects; the new `STObjectType.fromTopLevelParser` is the variant that rejects one.
+
+Canonical field order is still not required. xrpld does not require it when it deserializes a transaction, so a
+field that is out of order but not duplicated decodes as before.
+
+xrpld 3.5.0 rejects all seven layouts. Earlier versions of xrpld accept a nested object or array that has no end
+marker, and check for a top-level object end marker only in transactions; `decode` is stricter than those versions
+there. xrpld always writes the end markers when it serializes an object, so a transaction, ledger entry or metadata
+blob returned by a server of any version is not affected.
+
+**Migration:** no change is needed to decode well-formed input. Code that passes `decode` output on to other systems
+can treat the new `IllegalArgumentException` as a malformed blob.
+
+### 31. `BinaryParser` no longer wraps `IllegalArgumentException`
+
+`BinaryParser.readFieldValue` and `BinaryParser.readType` previously caught every exception thrown while reading a
+value and rethrew it as `RuntimeException("could not instantiate field of type ...")`. Through
+`XrplBinaryCodec.decode`, a field nested inside objects and arrays was wrapped once per level, so the exception that
+described the problem sat one or more `getCause()` calls deep.
+
+Both methods now let an `IllegalArgumentException` propagate unchanged. `XrplBinaryCodec.decode` therefore throws
+the original `IllegalArgumentException`, with its original message, for input that is invalid for a field's type.
+This includes a blob that ends in the middle of a field (section 14) and a malformed field header (section 24). An
+exception of any other type is still wrapped in a `RuntimeException` with the original exception as its cause.
+
+`IllegalArgumentException` is a `RuntimeException`, so `catch (RuntimeException e)` still catches it. Only code that
+reads the wrapper's message or walks the cause chain needs to change.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): the IllegalArgumentException was one or more causes deep
+try {
+  binaryCodec.decode(hex);
+} catch (RuntimeException e) {
+  Throwable cause = e;
+  while (cause.getCause() != null) {
+    cause = cause.getCause();
+  }
+  if (cause instanceof IllegalArgumentException) {
+    // handle invalid input
+  }
+}
+
+// After (v7.0.0): it is thrown directly
+try {
+  binaryCodec.decode(hex);
+} catch (IllegalArgumentException e) {
+  // handle invalid input
+}
+```
+
 ## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1
 
 Everything in this section is an addition: nothing here removes or changes an existing API, so none of it on its own
@@ -1304,7 +1460,10 @@ v7.0.0. They will be added once `LendingProtocolV1_2` is supported by xrpld.
 
 ## Backward Compatibility
 
-- JSON serialization and deserialization remain compatible with the same JSON structure.
+- JSON serialization and deserialization use the same JSON structure as v6.x.x, with two exceptions. Property names
+  are now matched case-sensitively and a JSON object that repeats a key is rejected, and
+  `NfTokenOfferObject.expiration()` and `MetaNfTokenOfferObject.expiration()` now serialize as `Expiration` instead of
+  `expiration`; see [JSON keys are matched case-sensitively](#29-json-keys-are-matched-case-sensitively-and-duplicate-keys-are-rejected).
 - The `Issue.XRP` constant is still available and works the same way.
 - All `TransactionSigner` method signatures are unchanged except the removed `sign(P, Attestation)` (see
   [XChainBridge support removed](#20-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,

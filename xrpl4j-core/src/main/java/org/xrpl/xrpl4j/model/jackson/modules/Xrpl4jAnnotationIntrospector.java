@@ -43,8 +43,6 @@ import java.math.BigDecimal;
  *   collections and empty strings are omitted from output, as xrpld expects;</li>
  *   <li>{@code ignoreUnknown = true}, so that fields added to xrpld responses by future amendments do not break
  *   deserialization;</li>
- *   <li>case-insensitive property matching on input, matching the previous mapper-wide
- *   {@link com.fasterxml.jackson.databind.MapperFeature#ACCEPT_CASE_INSENSITIVE_PROPERTIES};</li>
  *   <li>plain-notation rendering of {@link BigDecimal} properties (directly or as the content of an
  *   {@link java.util.Optional} or collection), matching the previous mapper-wide
  *   {@link com.fasterxml.jackson.core.JsonGenerator.Feature#WRITE_BIGDECIMAL_AS_PLAIN}.</li>
@@ -55,6 +53,15 @@ import java.math.BigDecimal;
  * types keeps Jackson's defaults for the consumer's types. Explicit {@link JsonInclude} or {@link
  * JsonIgnoreProperties}, {@link JsonFormat} or serializer annotations on an xrpl4j class take precedence over the
  * values supplied here.</p>
+ *
+ * <p>Property names are deliberately matched case-sensitively, which is Jackson's default. Under case-insensitive
+ * matching a key such as {@code destination} binds to the same typed field as {@code Destination}, and when a
+ * document carries both the later one silently wins. A caller that inspected the canonical keys of a transaction's
+ * JSON could then be working with a different transaction than the one it inspected. With case-sensitive matching
+ * the non-canonical key is an unknown property. On most types it is ignored. On a {@link
+ * org.xrpl.xrpl4j.model.transactions.Transaction}, which keeps unknown properties in {@code unknownFields()} and
+ * writes them back out, a key that is a case variant of one of the transaction's own fields is rejected by {@link
+ * TransactionKeyStrictnessDeserializerModifier}.</p>
  */
 public class Xrpl4jAnnotationIntrospector extends NopAnnotationIntrospector {
 
@@ -67,9 +74,6 @@ public class Xrpl4jAnnotationIntrospector extends NopAnnotationIntrospector {
   private static final JsonIgnoreProperties.Value IGNORE_UNKNOWN = JsonIgnoreProperties.Value.empty()
     .withIgnoreUnknown();
 
-  private static final JsonFormat.Value CASE_INSENSITIVE = JsonFormat.Value.empty()
-    .withFeature(JsonFormat.Feature.ACCEPT_CASE_INSENSITIVE_PROPERTIES);
-
   @Override
   public JsonInclude.Value findPropertyInclusion(final Annotated annotated) {
     return isXrpl4jClass(annotated) ? INCLUSION : null;
@@ -81,11 +85,6 @@ public class Xrpl4jAnnotationIntrospector extends NopAnnotationIntrospector {
     final Annotated annotated
   ) {
     return isXrpl4jClass(annotated) ? IGNORE_UNKNOWN : null;
-  }
-
-  @Override
-  public JsonFormat.Value findFormat(final Annotated annotated) {
-    return isXrpl4jClass(annotated) ? CASE_INSENSITIVE : null;
   }
 
   @Override

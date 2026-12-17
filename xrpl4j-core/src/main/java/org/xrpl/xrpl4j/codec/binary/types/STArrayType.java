@@ -52,21 +52,36 @@ public class STArrayType extends SerializedType<STArrayType> {
     super(list);
   }
 
+  /**
+   * Reads an array. Reading stops at the array's end marker, which must be present. This mirrors {@code xrpld}, which
+   * rejects an array that has no end marker.
+   *
+   * @param parser The {@link BinaryParser} to read from.
+   *
+   * @return An {@link STArrayType}.
+   *
+   * @throws IllegalArgumentException if the parser runs out of bytes before the array's end marker, or if the array
+   *                                  contains an object end marker or a field that is not an object.
+   */
   @Override
   public STArrayType fromParser(BinaryParser parser) {
     UnsignedByteArray byteArray = UnsignedByteArray.empty();
     BinarySerializer serializer = new BinarySerializer(byteArray);
+    boolean reachedEndMarker = false;
 
     while (parser.hasMore()) {
       FieldInstance fieldInstance = parser.readField()
         .orElseThrow(() -> new IllegalArgumentException("Parser should have had more fields but did not."));
       if (fieldInstance.name().equals(ARRAY_END_MARKER_NAME)) {
+        reachedEndMarker = true;
         break;
       }
+      checkIsObject(fieldInstance);
       SerializedType<?> associatedValue = parser.readFieldValue(fieldInstance);
       serializer.writeFieldAndValue(fieldInstance, associatedValue);
       serializer.put(STObjectType.OBJECT_END_MARKER_HEX);
     }
+    checkReachedEndMarker(reachedEndMarker);
     serializer.put(ARRAY_END_MARKER_HEX);
     return new STArrayType(byteArray);
   }
@@ -92,16 +107,47 @@ public class STArrayType extends SerializedType<STArrayType> {
   public JsonNode toJson() {
     BinaryParser parser = new BinaryParser(this.toString());
     List<JsonNode> values = new ArrayList<>();
+    boolean reachedEndMarker = false;
     while (parser.hasMore()) {
       FieldInstance field = parser.readField().orElseThrow(() -> new IllegalArgumentException("bad field encountered"));
       if (field.name().equals(ARRAY_END_MARKER_NAME)) {
+        reachedEndMarker = true;
         break;
       }
+      checkIsObject(field);
       STObjectType objectType = new STObjectType().fromParser(parser);
       ObjectNode child = new ObjectNode(BinaryCodecObjectMapperFactory.getObjectMapper().getNodeFactory(),
         ImmutableMap.of(field.name(), objectType.toJson()));
       values.add(child);
     }
+    checkReachedEndMarker(reachedEndMarker);
     return new ArrayNode(BinaryCodecObjectMapperFactory.getObjectMapper().getNodeFactory(), values);
+  }
+
+  /**
+   * Rejects an array whose bytes ran out before its end marker. This mirrors {@code xrpld}, which rejects an array that
+   * has no end marker.
+   *
+   * @param reachedEndMarker Whether the array's end marker was read.
+   */
+  private static void checkReachedEndMarker(boolean reachedEndMarker) {
+    if (!reachedEndMarker) {
+      throw new IllegalArgumentException("Missing end-of-array marker.");
+    }
+  }
+
+  /**
+   * Rejects an array element that is not an object. This mirrors {@code xrpld}, which rejects an array that contains an
+   * object end marker or a field of any type other than object.
+   *
+   * @param field The {@link FieldInstance} that was just read from the array.
+   */
+  private static void checkIsObject(FieldInstance field) {
+    if (field.name().equals(STObjectType.OBJECT_END_MARKER)) {
+      throw new IllegalArgumentException("Encountered an object end marker inside an array.");
+    }
+    if (!field.type().equals(STObjectType.ST_OBJECT)) {
+      throw new IllegalArgumentException("Array contains a field that is not an object: " + field.name());
+    }
   }
 }

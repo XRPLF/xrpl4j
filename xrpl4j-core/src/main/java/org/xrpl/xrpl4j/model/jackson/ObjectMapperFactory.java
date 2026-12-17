@@ -20,6 +20,7 @@ package org.xrpl.xrpl4j.model.jackson;
  * =========================LICENSE_END==================================
  */
 
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.datatype.guava.GuavaModule;
@@ -37,6 +38,9 @@ public class ObjectMapperFactory {
   /**
    * Construct an {@link ObjectMapper} that can be used to serialize and deserialize JSON.
    *
+   * <p>The returned mapper rejects any JSON object that contains the same key more than once, by throwing a
+   * {@link com.fasterxml.jackson.core.JsonProcessingException}.</p>
+   *
    * @return An {@link ObjectMapper}.
    */
   public static ObjectMapper create() {
@@ -45,7 +49,13 @@ public class ObjectMapperFactory {
     // behaviors xrpl4j types rely on (NON_EMPTY inclusion, ignoring unknown properties, xrpld date formats) are
     // scoped to xrpl4j classes by Xrpl4jModule, so a consumer-owned type handled by this mapper keeps Jackson's
     // defaults. See Xrpl4jAnnotationIntrospector and ZonedDateTimeFieldAnnotationTest.
+    //
+    // The one exception is STRICT_DUPLICATE_DETECTION. Without it Jackson keeps the last of two identically named
+    // keys, so a transaction's JSON could show one Destination or Amount to a reader of its first occurrence and
+    // bind another. Duplicate detection belongs to the parser, which knows nothing about the type being bound, so it
+    // cannot be scoped to xrpl4j classes and applies to every document this mapper reads.
     return JsonMapper.builder()
+      .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
       .addModule(new Jdk8Module())
       .addModule(new GuavaModule())
       .addModule(new CryptoConditionsModule(Encoding.HEX))

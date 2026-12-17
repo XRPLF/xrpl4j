@@ -54,14 +54,24 @@ public class PathType extends SerializedType<PathType> {
   public PathType fromParser(BinaryParser parser) {
     UnsignedByteArray byteArray = UnsignedByteArray.empty();
 
+    // A path with zero hops is invalid: xrpld's STPathSet constructor rejects a type byte with no hop bits set
+    // when no hops have been accumulated yet in the current path, rather than treating it as an empty hop.
+    if (parser.hasMore() && isPathTerminator(parser.peek().hexValue())) {
+      throw new IllegalArgumentException("Bad path: empty path");
+    }
+
     while (parser.hasMore()) {
       byteArray.append(new HopType().fromParser(parser).value());
       String nextByte = parser.peek().hexValue();
-      if (nextByte.equals(PATH_SEPARATOR_HEX) || nextByte.equals(PATHSET_END_HEX)) {
+      if (isPathTerminator(nextByte)) {
         break;
       }
     }
     return new PathType(byteArray);
+  }
+
+  private static boolean isPathTerminator(String hex) {
+    return hex.equals(PATH_SEPARATOR_HEX) || hex.equals(PATHSET_END_HEX);
   }
 
   @Override

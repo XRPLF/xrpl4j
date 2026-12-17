@@ -92,6 +92,7 @@ public interface MetaNfTokenOfferObject extends MetaLedgerObject {
    *
    * @return The offer's expiration.
    */
+  @JsonProperty("Expiration")
   Optional<UnsignedInteger> expiration();
 
   /**

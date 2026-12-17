@@ -69,6 +69,9 @@ Version 7.0.0 introduces several breaking changes:
 28. **`XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive** — only a `txnNotFound`
     error from the server is treated as "not found", and the protected `XrplClient.getValidatedTransaction()` now
     throws `JsonRpcClientErrorException` for any other failure.
+29. **JSON keys are matched case-sensitively and duplicate keys are rejected** — a key such as `destination` no longer
+    binds to `Destination`, and a JSON object that repeats a key throws `JsonProcessingException` in both
+    `ObjectMapperFactory.create()` and `XrplBinaryCodec`.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
 than breaking changes, and are described in
@@ -481,9 +484,11 @@ Previously, the mapper returned by `ObjectMapperFactory.create()` set several fe
 
 In v7.0.0 the factory configures none of these. The behaviors xrpl4j's own types rely on are instead supplied by
 `Xrpl4jModule` through a package-scoped `AnnotationIntrospector` that applies only to classes under
-`org.xrpl.xrpl4j`: `NON_EMPTY` inclusion, ignoring unknown properties, case-insensitive property matching, and
-plain-notation rendering of `BigDecimal` values. xrpl4j's JSON output and parsing are therefore unchanged in both
-directions. (`WRITE_DURATIONS_AS_TIMESTAMPS` is dropped outright; xrpl4j has no `Duration` fields.)
+`org.xrpl.xrpl4j`: `NON_EMPTY` inclusion, ignoring unknown properties, and plain-notation rendering of `BigDecimal`
+values. xrpl4j's JSON output is therefore unchanged. Case-insensitive property matching is the exception: it is no
+longer applied to any type, including xrpl4j's own (see
+[section 29](#29-json-keys-are-matched-case-sensitively-and-duplicate-keys-are-rejected)).
+(`WRITE_DURATIONS_AS_TIMESTAMPS` is dropped outright; xrpl4j has no `Duration` fields.)
 
 For your own types handled by the factory mapper, Jackson's defaults now apply:
 
@@ -503,8 +508,8 @@ If your own types relied on the previous behavior, either handle them with a sep
 public class MyDto { ... }
 ```
 
-If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries all of the above
-behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
+If you build your own mapper and register `Xrpl4jModule` on it, note that the module now carries the inclusion,
+unknown-property and `BigDecimal` behaviors for xrpl4j types itself. You still need `Jdk8Module`, `GuavaModule`, `JavaTimeModule`, and
 `CryptoConditionsModule(Encoding.HEX)` registered for xrpl4j types to work, as `ObjectMapperFactory.create()` does.
 
 ### 10. `BinaryParser` and `BinarySerializer` throw `IllegalArgumentException` on reserved VL first byte and encode overflow
@@ -1196,6 +1201,83 @@ try {
 }
 ```
 
+### 29. JSON keys are matched case-sensitively and duplicate keys are rejected
+
+Two related behaviors of JSON input have changed. Both closed the same gap: a JSON document could name a field twice,
+and xrpl4j silently kept the last value. Applications that inspect a transaction's raw JSON and then deserialize it
+should upgrade, because the deserialized transaction could differ from the JSON they inspected.
+
+**Property names are matched case-sensitively.** Previously the mapper returned by `ObjectMapperFactory.create()`
+treated `destination`, `DESTINATION` and `Destination` as the same property of an xrpl4j type. In v7.0.0 only the
+exact name binds. Any other spelling is an unknown property. On most xrpl4j types an unknown property is ignored.
+A transaction is different, because it keeps unknown properties in `unknownFields()` and writes them back out when
+it is serialized: there, a key that differs from one of the transaction's own fields only by letter case is rejected
+with a `JsonMappingException`. Other unknown keys on a transaction are still kept in `unknownFields()`.
+
+```java
+String json = "{\"TransactionType\":\"Payment\", ... ,"
+  + "\"Destination\":\"rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH\",\"Amount\":\"1000\","
+  + "\"destination\":\"rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe\",\"amount\":\"100000000\"}";
+Payment payment = ObjectMapperFactory.create().readValue(json, Payment.class);
+
+// Before (v6.x.x): the lower-case keys replaced the canonical ones
+payment.destination();    // rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe
+payment.amount();         // 100000000 drops
+payment.unknownFields();  // {}
+
+// After (v7.0.0): the lower-case keys are rejected
+assertThatThrownBy(() -> ObjectMapperFactory.create().readValue(json, Payment.class))
+  .isInstanceOf(JsonMappingException.class)
+  .hasMessageContaining("only by letter case");
+```
+
+A transaction is rejected whether or not the canonical key is also present, so `destinationTag` with no
+`DestinationTag` fails too, rather than being dropped from the typed transaction and re-emitted from
+`unknownFields()`. This check applies to JSON being deserialized; it does not inspect entries you add yourself with
+a transaction builder's `putUnknownFields`.
+
+On types other than transactions a non-canonical spelling is ignored, so a required field supplied only that way
+fails to deserialize because the field is missing, and an optional one is left empty.
+
+`XrplBinaryCodec` matches the keys of nested objects (issued-currency and MPT amounts, path steps, issues and
+cross-chain bridges) case-sensitively as well. A nested object with a key in the wrong letter case, such as `VALUE`
+next to `value` in an amount, is rejected with an `IllegalArgumentException` whose root cause is Jackson's
+`UnrecognizedPropertyException`. Previously the codec bound both keys to the same field and encoded whichever came
+last. A top-level key the codec does not recognize, including a case variant such as `destination`, is not encoded,
+as before; the canonical key's value is the one that is encoded.
+
+**Duplicate keys are rejected.** A JSON object that contains the same key more than once, at any depth, now throws
+a `JsonProcessingException` with a message such as `Duplicate field 'Destination'`. The concrete type is
+`JsonParseException`, or a `JsonMappingException` when the duplicate is found while binding a nested property.
+Previously the last occurrence was used. This applies to:
+
+- every read through the mapper returned by `ObjectMapperFactory.create()`, including `readTree` and reads of your own
+  types. Duplicate detection is done by the JSON parser, which does not know which type is being bound, so unlike the
+  behaviors in section 9 it cannot be limited to xrpl4j types;
+- every `XrplBinaryCodec` method that accepts JSON (`encode`, `encodeForSigning`, `encodeForMultiSigning`, and so on).
+
+**Migration:**
+
+- Send xrpl4j the field names exactly as xrpld spells them. JSON produced by xrpld or by xrpl4j itself is expected to
+  already do so. One xrpl4j field relied on the old case-insensitive matching and has been corrected:
+  `NfTokenOfferObject.expiration()` and `MetaNfTokenOfferObject.expiration()` now read and write `Expiration`, as
+  xrpld names it. Before v7.0.0 xrpl4j wrote this field as `expiration`, so JSON of these two types that an earlier
+  xrpl4j version serialized and you stored no longer yields an expiration when read back. If you find another xrpld
+  field that no longer binds, please report it.
+- If you parse JSON from an untrusted source, treat a non-empty `unknownFields()` on a transaction as a signal worth
+  checking before signing. It can no longer hold a case variant of a known field, but it still holds any other key
+  xrpl4j does not model.
+- If you build your own mapper and register `Xrpl4jModule` on it, enable duplicate detection yourself; the module
+  cannot do so on your behalf:
+
+```java
+ObjectMapper mapper = JsonMapper.builder()
+  .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+  .addModule(new Xrpl4jModule())
+  // ... the other modules ObjectMapperFactory.create() registers
+  .build();
+```
+
 ## New in v7.0.0: Single Asset Vault and Lending Protocol V1.1
 
 Everything in this section is an addition: nothing here removes or changes an existing API, so none of it on its own
@@ -1304,7 +1386,10 @@ v7.0.0. They will be added once `LendingProtocolV1_2` is supported by xrpld.
 
 ## Backward Compatibility
 
-- JSON serialization and deserialization remain compatible with the same JSON structure.
+- JSON serialization and deserialization use the same JSON structure as v6.x.x, with two exceptions. Property names
+  are now matched case-sensitively and a JSON object that repeats a key is rejected, and
+  `NfTokenOfferObject.expiration()` and `MetaNfTokenOfferObject.expiration()` now serialize as `Expiration` instead of
+  `expiration`; see [JSON keys are matched case-sensitively](#29-json-keys-are-matched-case-sensitively-and-duplicate-keys-are-rejected).
 - The `Issue.XRP` constant is still available and works the same way.
 - All `TransactionSigner` method signatures are unchanged except the removed `sign(P, Attestation)` (see
   [XChainBridge support removed](#20-xchainbridge-support-removed)). The outer-transaction signing methods (`sign()`,

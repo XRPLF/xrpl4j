@@ -63,6 +63,9 @@ public class Xrpl4jModule extends SimpleModule {
     addDeserializer(LedgerIndex.class, new LedgerIndexDeserializer());
 
     addDeserializer(Transaction.class, new TransactionDeserializer());
+    // Rejects transaction JSON with a key that is a case variant of a known field (e.g. `destination`), which would
+    // otherwise be kept in Transaction.unknownFields() and re-emitted next to the canonical key.
+    setDeserializerModifier(new TransactionKeyStrictnessDeserializerModifier());
 
     addDeserializer(ServerInfo.class, new ServerInfoDeserializer());
 

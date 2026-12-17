@@ -6,6 +6,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonGenerator;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
@@ -31,8 +32,9 @@ class BinaryCodecObjectMapperFactoryTest {
   @Test
   void featuresAreConfigured() {
     assertThat(objectMapper.isEnabled(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)).isTrue();
-    assertThat(objectMapper.isEnabled(MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)).isTrue();
+    assertThat(objectMapper.isEnabled(MapperFeature.ACCEPT_CASE_INSENSITIVE_PROPERTIES)).isFalse();
     assertThat(objectMapper.isEnabled(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN)).isTrue();
+    assertThat(objectMapper.getFactory().isEnabled(StreamReadFeature.STRICT_DUPLICATE_DETECTION)).isTrue();
     assertThat(objectMapper.getFactory().isEnabled(JsonWriteFeature.WRITE_NUMBERS_AS_STRINGS.mappedFeature()))
       .isFalse();
   }
@@ -46,5 +48,19 @@ class BinaryCodecObjectMapperFactoryTest {
   void unknownPropertiesAreRejected() {
     assertThatThrownBy(() -> objectMapper.readValue("{\"unknown\":1}", Hop.class))
       .isInstanceOf(UnrecognizedPropertyException.class);
+  }
+
+  @Test
+  void caseVariantPropertiesAreRejected() {
+    assertThatThrownBy(() -> objectMapper.readValue("{\"Account\":\"r\"}", Hop.class))
+      .isInstanceOf(UnrecognizedPropertyException.class);
+  }
+
+  @Test
+  void canonicalPropertiesAreBound() throws JsonProcessingException {
+    Hop hop = objectMapper.readValue("{\"account\":\"r\",\"mpt_issuance_id\":\"00\"}", Hop.class);
+
+    assertThat(hop.account()).hasValueSatisfying(account -> assertThat(account.asText()).isEqualTo("r"));
+    assertThat(hop.mptIssuanceId()).hasValueSatisfying(id -> assertThat(id.asText()).isEqualTo("00"));
   }
 }

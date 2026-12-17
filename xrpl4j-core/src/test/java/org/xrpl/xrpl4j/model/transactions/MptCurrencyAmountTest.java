@@ -69,6 +69,17 @@ class MptCurrencyAmountTest {
         .build();
       assertThat(amount.isNegative()).isFalse();
     }
+
+    // Negative zero. The model layer reports the sign as written; only the binary codec normalizes "-0" to
+    // canonical positive zero.
+    {
+      final MptCurrencyAmount amount = MptCurrencyAmount.builder()
+        .mptIssuanceId(MpTokenIssuanceId.of("ABCD"))
+        .value("-0")
+        .build();
+      assertThat(amount.isNegative()).isTrue();
+      assertThat(amount.unsignedLongValue()).isEqualTo(UnsignedLong.ZERO);
+    }
   }
 
   @Test

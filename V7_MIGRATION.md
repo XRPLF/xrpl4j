@@ -62,7 +62,11 @@ Version 7.0.0 introduces several breaking changes:
     out-of-range field header and on an out-of-range IOU amount.
 25. **Binary codec accepts symbols in 3-character currency codes** — `CurrencyType` now allows the symbols
     `<>(){}[]|?!@#$%^&*` that xrpld allows, so a code such as `$$$` encodes and decodes as 3 characters instead of hex.
-26. **`XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive** — only a `txnNotFound`
+26. **`SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`** — the accessor and its builder method
+    are renamed to match `SubmitResult`; the JSON property is still `tx_json`.
+27. **`"-0"` XRP and MPT amounts encode as canonical positive zero** — the binary codec no longer encodes a zero
+    amount with the sign bit cleared, and an MPT zero with the sign bit cleared decodes to `"0"`.
+28. **`XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive** — only a `txnNotFound`
     error from the server is treated as "not found", and the protected `XrplClient.getValidatedTransaction()` now
     throws `JsonRpcClientErrorException` for any other failure.
 
@@ -1083,7 +1087,75 @@ A decoded 3-character currency code is therefore no longer always alphanumeric. 
 against a pattern such as `[A-Za-z0-9]{3}`, or that places one unescaped into a URL, HTML, a file name, or a query,
 should allow for the symbols `<>(){}[]|?!@#$%^&*`.
 
-### 26. `XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive
+### 26. `SubmitMultiSignedResult.transaction()` renamed to `transactionResult()`
+
+`SubmitMultiSignedResult.transaction()` returns a `TransactionResult<TxnType>`, not a `Transaction`, so it has been
+renamed to `transactionResult()`. This matches the equivalent accessor on `SubmitResult`. The builder method on
+`ImmutableSubmitMultiSignedResult.Builder` is renamed the same way. There is no deprecated `transaction()` alias.
+
+The JSON property is unchanged: the value is still read from and written to `tx_json`, so the `submit_multisigned`
+response from xrpld deserializes exactly as before.
+
+**Migration:**
+
+```java
+SubmitMultiSignedResult<Payment> result = xrplClient.submitMultisigned(multiSignedPayment);
+
+// Before (v6.x.x):
+Hash256 hash = result.transaction().hash();
+Payment payment = result.transaction().transaction();
+
+// After (v7.0.0):
+Hash256 hash = result.transactionResult().hash();
+Payment payment = result.transactionResult().transaction();
+```
+
+Code that builds a `SubmitMultiSignedResult` directly (for example, in a test) must call
+`.transactionResult(...)` on the builder instead of `.transaction(...)`.
+
+### 27. `"-0"` XRP and MPT amounts encode as canonical positive zero
+
+The binary codec previously carried the leading `-` of a zero amount into the encoded sign bit. An XRP amount of
+`"-0"` encoded as `0000000000000000`, and an MPT amount with a `value` of `"-0"` encoded with a leading byte of
+`0x20`. The model layer can produce such a value: `XrpCurrencyAmount.ofDrops(UnsignedLong.ZERO, true)` serializes
+to `"-0"`.
+
+xrpld canonicalizes a zero XRP or MPT amount that it builds from JSON to non-negative, so it never produces either
+of those encodings from JSON. When it parses binary, it rejects XRP `0000000000000000` ("negative zero is not
+canonical"), so a transaction built from a `"-0"` XRP amount could be encoded and signed but not submitted. An MPT
+zero with a leading byte of `0x20` is different: xrpld's binary parser accepts it, keeps the sign bit as parsed,
+and writes `0x20` back when it re-serializes the amount.
+
+Both `"-0"` forms now encode as positive zero, the same bytes as `"0"`: `4000000000000000` for XRP and a leading
+byte of `0x60` for MPT.
+
+Decoding is normalized the same way. An MPT amount with a leading byte of `0x20` and a zero value now decodes to a
+`value` of `"0"` instead of `"-0"`, which is also what xrpld's own JSON shows for that amount. XRP
+`0000000000000000` already decoded to `"0"`. As a result, decoding and then re-encoding is not byte-preserving for
+that one non-canonical MPT input: a blob holding `0x20` followed by a zero value decodes to `"0"` and re-encodes
+with `0x60`, where v6 reproduced the original `0x20`. If you need the exact bytes of a blob you received (for
+example to hash it or to verify a signature over it), use the blob itself rather than the result of decoding and
+re-encoding it.
+
+Non-zero negative amounts are unchanged, and so are issued-currency (IOU) amounts, where every zero already
+encoded as `8000000000000000`.
+
+**Migration:**
+
+```java
+// Before (v6.x.x):
+binaryCodec.encode("{\"Amount\":\"-0\"}"); // 610000000000000000
+
+// After (v7.0.0):
+binaryCodec.encode("{\"Amount\":\"-0\"}"); // 614000000000000000
+```
+
+No code change is needed unless you compare encoded bytes or signing hashes against values produced by an earlier
+version from a `"-0"` amount, or rely on decode-then-encode reproducing an MPT `0x20` zero.
+`MptCurrencyAmount.isNegative()` is a model-layer method and is not affected: it still returns `true` for a
+`value` of `"-0"`.
+
+### 28. `XrplClient.isFinal()` returns `NOT_FINAL` when the transaction lookup is inconclusive
 
 `XrplClient.isFinal()` looks a transaction up with the `tx` method and, when it is not found, decides whether it has
 expired. Previously every `JsonRpcClientErrorException` from that lookup was treated as "not found". An error

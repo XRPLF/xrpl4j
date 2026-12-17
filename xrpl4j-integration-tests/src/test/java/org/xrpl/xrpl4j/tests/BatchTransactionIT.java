@@ -415,7 +415,7 @@ public class BatchTransactionIT extends AbstractIT {
     SubmitMultiSignedResult<Batch> result = xrplClient.submitMultisigned(multiSignedBatch);
     assertTesSuccess(result);
     TransactionResult<Batch> validatedBatch = this.scanForResult(
-      () -> this.getValidatedTransaction(result.transaction().hash(), Batch.class)
+      () -> this.getValidatedTransaction(result.transactionResult().hash(), Batch.class)
     );
     assertTesSuccess(validatedBatch);
 
@@ -615,7 +615,7 @@ public class BatchTransactionIT extends AbstractIT {
     final SubmitMultiSignedResult<Batch> result = xrplClient.submitMultisigned(multiSignedBatch);
     assertTesSuccess(result);
     final TransactionResult<Batch> validatedBatch = this.scanForResult(
-      () -> this.getValidatedTransaction(result.transaction().hash(), Batch.class)
+      () -> this.getValidatedTransaction(result.transactionResult().hash(), Batch.class)
     );
     assertTesSuccess(validatedBatch);
 
@@ -798,7 +798,7 @@ public class BatchTransactionIT extends AbstractIT {
     final SubmitMultiSignedResult<Batch> result = xrplClient.submitMultisigned(multiSignedBatch);
     assertTesSuccess(result);
     final TransactionResult<Batch> validatedBatch = this.scanForResult(
-      () -> this.getValidatedTransaction(result.transaction().hash(), Batch.class)
+      () -> this.getValidatedTransaction(result.transactionResult().hash(), Batch.class)
     );
     assertTesSuccess(validatedBatch);
 
@@ -986,7 +986,7 @@ public class BatchTransactionIT extends AbstractIT {
     final SubmitMultiSignedResult<Batch> result = xrplClient.submitMultisigned(multiSignedBatch);
     assertTesSuccess(result);
     final TransactionResult<Batch> validatedBatch = this.scanForResult(
-      () -> this.getValidatedTransaction(result.transaction().hash(), Batch.class)
+      () -> this.getValidatedTransaction(result.transactionResult().hash(), Batch.class)
     );
     assertTesSuccess(validatedBatch);
 

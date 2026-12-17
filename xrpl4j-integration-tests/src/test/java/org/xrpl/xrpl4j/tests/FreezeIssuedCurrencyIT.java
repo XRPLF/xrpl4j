@@ -46,6 +46,8 @@ import org.xrpl.xrpl4j.model.transactions.IssuedCurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.TrustSet;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
+import java.nio.charset.StandardCharsets;
+
 /**
  * An Integration Test to validate that an amount of issued currency held by a bad actor can be "frozen."
  */
@@ -54,7 +56,7 @@ public class FreezeIssuedCurrencyIT extends AbstractIT {
   private static final String TEN_THOUSAND = "10000";
   private static final String FIVE_THOUSAND = "5000";
   private static final String ISSUED_CURRENCY_CODE = Strings.padEnd(
-    BaseEncoding.base16().encode("usd".getBytes()), 40, '0'
+    BaseEncoding.base16().encode("usd".getBytes(StandardCharsets.UTF_8)), 40, '0'
   );
 
   private KeyPair issuerKeyPair;

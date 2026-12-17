@@ -46,6 +46,7 @@ import org.xrpl.xrpl4j.model.transactions.TrustSet;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 public class GatewayBalancesIT extends AbstractIT {
@@ -59,7 +60,9 @@ public class GatewayBalancesIT extends AbstractIT {
     ///////////////////////////
     // Create a Trust Line between issuer and counterparty denominated in a custom currency
     // by submitting a TrustSet transaction
-    String xrpl4jCoin = Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+    String xrpl4jCoin = Strings.padEnd(
+      BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0'
+    );
 
     TrustLine trustLine = createTrustLine(
       counterpartyKeyPair,

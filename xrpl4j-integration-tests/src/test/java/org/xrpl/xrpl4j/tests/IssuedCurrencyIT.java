@@ -53,6 +53,7 @@ import org.xrpl.xrpl4j.tests.environment.DevnetEnvironment;
 import org.xrpl.xrpl4j.tests.environment.TestnetEnvironment;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -73,7 +74,9 @@ public class IssuedCurrencyIT extends AbstractIT {
     ///////////////////////////
     // Create a Trust Line between issuer and counterparty denominated in a custom currency
     // by submitting a TrustSet transaction
-    String xrpl4jCoin = Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+    String xrpl4jCoin = Strings.padEnd(
+      BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0'
+    );
 
     TrustLine trustLine = createTrustLine(
       counterpartyKeyPair,
@@ -106,7 +109,9 @@ public class IssuedCurrencyIT extends AbstractIT {
     ///////////////////////////
     // Create a Trust Line between issuer and counterparty denominated in a custom currency
     // by submitting a TrustSet transaction
-    String xrpl4jCoin = Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+    String xrpl4jCoin = Strings.padEnd(
+      BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0'
+    );
 
     TrustLine trustLine = createTrustLine(
       counterpartyKeyPair,
@@ -139,7 +144,9 @@ public class IssuedCurrencyIT extends AbstractIT {
     ///////////////////////////
     // Create a Trust Line between issuer and counterparty denominated in a custom currency
     // by submitting a TrustSet transaction
-    String xrpl4jCoin = Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+    String xrpl4jCoin = Strings.padEnd(
+      BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0'
+    );
 
     TrustLine trustLine = createTrustLine(
       counterpartyKeyPair,
@@ -172,7 +179,9 @@ public class IssuedCurrencyIT extends AbstractIT {
     ///////////////////////////
     // Create a Trust Line between issuer and counterparty denominated in a custom currency
     // by submitting a TrustSet transaction
-    String xrpl4jCoin = Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+    String xrpl4jCoin = Strings.padEnd(
+      BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0'
+    );
 
     BigDecimal limitValue = new BigDecimal(IssuedCurrencyAmount.MIN_POSITIVE_VALUE)
       .add(new BigDecimal(IssuedCurrencyAmount.MIN_POSITIVE_VALUE).scaleByPowerOfTen(-1));
@@ -207,7 +216,9 @@ public class IssuedCurrencyIT extends AbstractIT {
     ///////////////////////////
     // Create a Trust Line between issuer and counterparty denominated in a custom currency
     // by submitting a TrustSet transaction
-    String xrpl4jCoin = Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+    String xrpl4jCoin = Strings.padEnd(
+      BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0'
+    );
 
     TrustLine trustLine = createTrustLine(
       counterpartyKeyPair,

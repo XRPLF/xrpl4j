@@ -798,14 +798,18 @@ public class Wrappers {
   @JsonSerialize(as = AssetScale.class, using = AssetScaleSerializer.class)
   @JsonDeserialize(as = AssetScale.class, using = AssetScaleDeserializer.class)
   @Beta
-  abstract static class _AssetScale extends Wrapper<UnsignedInteger> implements Serializable {
-
-    public static final AssetScale ZERO = AssetScale.of(UnsignedInteger.ZERO);
+  abstract static class _AssetScale extends Wrapper<UnsignedInteger> implements Serializable, AssetScaleConstants {
 
     @Override
     public String toString() {
       return this.value().toString();
     }
+
+  }
+
+  interface AssetScaleConstants {
+
+    AssetScale ZERO = AssetScale.of(UnsignedInteger.ZERO);
 
   }
 

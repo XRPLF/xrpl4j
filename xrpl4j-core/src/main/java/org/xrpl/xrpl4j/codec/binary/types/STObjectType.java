@@ -100,6 +100,29 @@ public class STObjectType extends SerializedType<STObjectType> {
     return readObject(parser, true);
   }
 
+  /**
+   * Reads a standalone object from hex-encoded binary data.
+   *
+   * @param hex Hex-encoded object data.
+   * @return The parsed {@link STObjectType}.
+   */
+  @Override
+  public STObjectType fromHex(String hex) {
+    return fromTopLevelParser(new BinaryParser(hex));
+  }
+
+  /**
+   * Reads a standalone object from hex-encoded binary data.
+   *
+   * @param hex Hex-encoded object data.
+   * @param lengthHint A hint for the expected length of the object data.
+   * @return The parsed {@link STObjectType}.
+   */
+  @Override
+  public STObjectType fromHex(String hex, int lengthHint) {
+    return fromTopLevelParser(new BinaryParser(hex));
+  }
+
   private STObjectType readObject(BinaryParser parser, boolean topLevel) {
     UnsignedByteArray byteArray = UnsignedByteArray.empty();
     BinarySerializer serializer = new BinarySerializer(byteArray);

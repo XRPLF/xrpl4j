@@ -20,6 +20,7 @@ package org.xrpl.xrpl4j.codec.binary.types;
  * =========================LICENSE_END==================================
  */
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
@@ -34,6 +35,7 @@ import java.util.Optional;
 @Immutable
 @JsonSerialize(as = ImmutableHop.class)
 @JsonDeserialize(as = ImmutableHop.class)
+@JsonIgnoreProperties({"type", "type_hex"})
 public interface Hop {
 
   static ImmutableHop.Builder builder() {

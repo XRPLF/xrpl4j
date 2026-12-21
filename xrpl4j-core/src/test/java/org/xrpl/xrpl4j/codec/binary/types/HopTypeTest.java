@@ -21,10 +21,12 @@ package org.xrpl.xrpl4j.codec.binary.types;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.codec.binary.BinaryCodecObjectMapperFactory;
 import org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser;
@@ -59,6 +61,23 @@ class HopTypeTest {
     assertThat(outputHop.account()).isPresent();
     assertThat(outputHop.account().get().asText()).isEqualTo("r9cZA1mLK5R5Am25ArfXFmqgNwjZgnfk59");
     assertThat(outputHop.issuer().get().asText()).isEqualTo("rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw");
+  }
+
+  @Test
+  void typeAndTypeHexAreIgnoredOnEncode() throws JsonProcessingException {
+    String untyped = "{\"currency\":\"USD\",\"issuer\":\"rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw\"}";
+    String typed = "{\"currency\":\"USD\",\"issuer\":\"rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw\"," +
+      "\"type\":48,\"type_hex\":\"0000000000000030\"}";
+
+    assertThat(codec.fromJson(objectMapper.readTree(typed)).toHex())
+      .isEqualTo(codec.fromJson(objectMapper.readTree(untyped)).toHex());
+  }
+
+  @Test
+  void caseVariantOfTypeIsRejected() {
+    assertThatThrownBy(() -> codec.fromJson(objectMapper.readTree(
+      "{\"currency\":\"USD\",\"issuer\":\"rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw\",\"Type\":48}"
+    ))).isInstanceOf(UnrecognizedPropertyException.class);
   }
 
   @Test

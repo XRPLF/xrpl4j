@@ -25,6 +25,7 @@ import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.common.annotations.Beta;
 import com.google.common.base.Preconditions;
+import com.google.common.primitives.UnsignedInteger;
 import org.immutables.value.Value;
 
 import java.util.Optional;
@@ -90,6 +91,11 @@ public interface PathStep {
   @Beta
   @JsonProperty("mpt_issuance_id")
   Optional<MpTokenIssuanceId> mptIssuanceId();
+
+  Optional<UnsignedInteger> type();
+
+  @JsonProperty("type_hex")
+  Optional<String> typeHex();
 
   /**
    * Validates that {@link PathStep#mptIssuanceId()}, when present, is not combined with

@@ -21,6 +21,7 @@ package org.xrpl.xrpl4j.codec.binary.types;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -82,6 +83,38 @@ class HopTypeTest {
     assertThat(json.get("currency").asText()).isEqualTo("USD");
     assertThat(json.get("issuer").asText()).isEqualTo("rDgZZ3wyprx4ZqrGQUkquE9Fs2Xs8XBcdw");
     assertThat(codec.fromJson(json).toHex()).isEqualTo(hex);
+  }
+
+  @Test
+  void hexIssuerMatchingMptIssuanceIdEncodesLikeBase58Issuer() throws JsonProcessingException {
+    String mptIssuanceId = "00000001B5F762798A53D543A014CAF8B297CFF8F2F937E8";
+    JsonNode hexIssuer = objectMapper.readTree(
+      "{\"mpt_issuance_id\":\"" + mptIssuanceId + "\",\"issuer\":\"B5F762798A53D543A014CAF8B297CFF8F2F937E8\"}");
+    JsonNode base58Issuer = objectMapper.readTree(
+      "{\"mpt_issuance_id\":\"" + mptIssuanceId + "\",\"issuer\":\"rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh\"}");
+
+    assertThat(codec.fromJson(hexIssuer).toHex()).isEqualTo(codec.fromJson(base58Issuer).toHex());
+  }
+
+  @Test
+  void hexIssuerNotMatchingMptIssuanceIdIsRejected() throws JsonProcessingException {
+    JsonNode hop = objectMapper.readTree(
+      "{\"mpt_issuance_id\":\"00000001B5F762798A53D543A014CAF8B297CFF8F2F937E8\",\"issuer\":\"" +
+        ISSUER_ACCOUNT_ID_HEX + "\"}");
+
+    assertThatThrownBy(() -> codec.fromJson(hop))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Bad path element: issuer does not match MPT issuance id issuer");
+  }
+
+  @Test
+  void nonTextIssuerWithMptIssuanceIdIsRejected() throws JsonProcessingException {
+    JsonNode hop = objectMapper.readTree(
+      "{\"mpt_issuance_id\":\"00000001B5F762798A53D543A014CAF8B297CFF8F2F937E8\",\"issuer\":5}");
+
+    assertThatThrownBy(() -> codec.fromJson(hop))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Bad path element: issuer does not match MPT issuance id issuer");
   }
 
 }

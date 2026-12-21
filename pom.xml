@@ -161,12 +161,6 @@
         <version>${guava.version}</version>
       </dependency>
       <dependency>
-        <!-- Provides javax.annotation.Nullable. Guava 33+ no longer brings this in transitively. -->
-        <groupId>com.google.code.findbugs</groupId>
-        <artifactId>jsr305</artifactId>
-        <version>3.0.2</version>
-      </dependency>
-      <dependency>
         <groupId>com.jayway.jsonpath</groupId>
         <artifactId>json-path-assert</artifactId>
         <version>2.10.0</version>
@@ -333,7 +327,6 @@
                 <failOnWarning>true</failOnWarning>
                 <ignoredDependencies>
                   <ignoredDependency>org.slf4j:slf4j-api</ignoredDependency>
-                  <ignoredDependency>com.google.code.findbugs:jsr305</ignoredDependency>
                   <ignoredDependency>com.google.code.findbugs:annotations</ignoredDependency>
                   <ignoredDependency>com.google.errorprone:error_prone_annotations</ignoredDependency>
                   <ignoredDependency>ch.qos.logback:logback-classic</ignoredDependency>

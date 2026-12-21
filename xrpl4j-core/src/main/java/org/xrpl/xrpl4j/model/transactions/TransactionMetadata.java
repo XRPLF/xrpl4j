@@ -120,6 +120,12 @@ public interface TransactionMetadata {
   @JsonProperty("offer_id")
   Optional<Hash256> offerId();
 
+  /**
+   * The transaction ID (hash) of the outer {@code Batch} transaction that contains this transaction. Only present
+   * in metadata for a transaction that was applied as an inner transaction of a {@code Batch}.
+   *
+   * @return An optionally-present {@link Hash256} denoting the hash of the outer {@code Batch} transaction.
+   */
   @JsonProperty("ParentBatchID")
   Optional<Hash256> parentBatchId();
 

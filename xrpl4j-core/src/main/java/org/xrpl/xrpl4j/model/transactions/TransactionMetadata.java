@@ -120,6 +120,25 @@ public interface TransactionMetadata {
   @JsonProperty("offer_id")
   Optional<Hash256> offerId();
 
+  /**
+   * The transaction ID (hash) of the outer {@code Batch} transaction that contains this transaction. Only present
+   * in metadata for a transaction that was applied as an inner transaction of a {@code Batch}.
+   *
+   * @return An optionally-present {@link Hash256} denoting the hash of the outer {@code Batch} transaction.
+   */
+  @JsonProperty("ParentBatchID")
+  Optional<Hash256> parentBatchId();
+
+  /**
+   * For a partial payment, this field records the amount of currency actually delivered to the destination. To avoid
+   * errors when reading transactions, instead use {@link #deliveredAmount()} (the {@code delivered_amount} field),
+   * which is provided for all Payment transactions, partial or not.
+   *
+   * @return An optionally-present {@link CurrencyAmount} denoting the amount recorded in the metadata itself.
+   */
+  @JsonProperty("DeliveredAmount")
+  Optional<CurrencyAmount> metadataDeliveredAmount();
+
   @JsonProperty("AffectedNodes")
   List<AffectedNode> affectedNodes();
 }

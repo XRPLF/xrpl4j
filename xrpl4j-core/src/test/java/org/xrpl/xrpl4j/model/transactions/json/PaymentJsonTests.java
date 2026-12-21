@@ -20,13 +20,17 @@ package org.xrpl.xrpl4j.model.transactions.json;
  * =========================LICENSE_END==================================
  */
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.google.common.primitives.UnsignedInteger;
 import org.assertj.core.util.Lists;
 import org.json.JSONException;
 import org.junit.jupiter.api.Test;
+import org.xrpl.xrpl4j.codec.binary.XrplBinaryCodec;
 import org.xrpl.xrpl4j.crypto.keys.PublicKey;
 import org.xrpl.xrpl4j.model.AbstractJsonTest;
+import org.xrpl.xrpl4j.model.client.ledger.LedgerResult;
 import org.xrpl.xrpl4j.model.flags.PaymentFlags;
 import org.xrpl.xrpl4j.model.flags.TransactionFlags;
 import org.xrpl.xrpl4j.model.transactions.Address;
@@ -37,7 +41,10 @@ import org.xrpl.xrpl4j.model.transactions.PathStep;
 import org.xrpl.xrpl4j.model.transactions.Payment;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.Collections;
+import java.util.Optional;
 
 // FIXME: These tests should probably be replaced with a parameterized test that loads in payment json examples from
 //  a file.  Will do this after merging with Neil's initial codec pass.
@@ -241,6 +248,55 @@ public class PaymentJsonTests extends AbstractJsonTest {
       "}";
 
     assertCanSerializeAndDeserialize(payment, json);
+  }
+
+  @Test
+  public void testJsonWithDeliverMax() throws JsonProcessingException, JSONException {
+    Payment payment = Payment.builder()
+      .account(Address.of("r9TeThyi5xiuUUrFjtPKZiHcDxs7K9H6Rb"))
+      .destination(Address.of("r4BPgS7DHebQiU31xWELvZawwSG2fSPJ7C"))
+      .amount(XrpCurrencyAmount.ofDrops(25000000))
+      .deliverMax(XrpCurrencyAmount.ofDrops(25000000))
+      .fee(XrpCurrencyAmount.ofDrops(10))
+      .flags(PaymentFlags.UNSET)
+      .sequence(UnsignedInteger.valueOf(2))
+      .signingPublicKey(
+        PublicKey.fromBase16EncodedPublicKey("02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC")
+      )
+      .build();
+
+    String json = "{" +
+      "  \"Account\": \"r9TeThyi5xiuUUrFjtPKZiHcDxs7K9H6Rb\"," +
+      "  \"Destination\": \"r4BPgS7DHebQiU31xWELvZawwSG2fSPJ7C\"," +
+      "  \"TransactionType\": \"Payment\"," +
+      "  \"Amount\": \"25000000\"," +
+      "  \"DeliverMax\": \"25000000\"," +
+      "  \"Fee\": \"10\"," +
+      "  \"Flags\": 0," +
+      "  \"SigningPubKey\" : \"02356E89059A75438887F9FEE2056A2890DB82A68353BE9C0C0C8F89C0018B37FC\"," +
+      "  \"Sequence\": 2" +
+      "}";
+
+    assertCanSerializeAndDeserialize(payment, json);
+    assertThat(payment.unknownFields()).isEmpty();
+
+    Payment withoutDeliverMax = Payment.builder().from(payment).deliverMax(Optional.empty()).build();
+    XrplBinaryCodec codec = XrplBinaryCodec.getInstance();
+    assertThat(codec.encode(objectMapper.writeValueAsString(payment)))
+      .isEqualTo(codec.encode(objectMapper.writeValueAsString(withoutDeliverMax)));
+  }
+
+  @Test
+  public void testDeliverMaxFromLedger() throws IOException {
+    LedgerResult ledgerResult = objectMapper.readValue(
+      new File("src/test/resources/negative-balance-ledgers/ledger-result-340231.json"), LedgerResult.class
+    );
+
+    Payment payment = (Payment) ledgerResult.ledger().transactions().get(0).transaction();
+
+    assertThat(payment.deliverMax()).hasValue(XrpCurrencyAmount.ofDrops(1000000000));
+    assertThat(payment.deliverMax()).isEqualTo(Optional.of(payment.amount()));
+    assertThat(payment.unknownFields()).doesNotContainKey("DeliverMax");
   }
 
   @Test

@@ -77,6 +77,15 @@ public interface Payment extends Transaction {
   CurrencyAmount amount();
 
   /**
+   * The API v2 name for {@link #amount()}. xrpld includes it, with the same value as {@code Amount}, in the Payments
+   * it returns, in API v1 responses too.
+   *
+   * @return An optionally-present {@link CurrencyAmount}.
+   */
+  @JsonProperty("DeliverMax")
+  Optional<CurrencyAmount> deliverMax();
+
+  /**
    * The unique {@link Address} of the account receiving the payment. Maybe be empty for an AccountSet or other
    * transaction that is not a payment.
    *

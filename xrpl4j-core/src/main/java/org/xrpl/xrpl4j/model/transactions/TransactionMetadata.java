@@ -120,6 +120,12 @@ public interface TransactionMetadata {
   @JsonProperty("offer_id")
   Optional<Hash256> offerId();
 
+  @JsonProperty("ParentBatchID")
+  Optional<Hash256> parentBatchId();
+
+  @JsonProperty("DeliveredAmount")
+  Optional<CurrencyAmount> metadataDeliveredAmount();
+
   @JsonProperty("AffectedNodes")
   List<AffectedNode> affectedNodes();
 }

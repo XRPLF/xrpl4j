@@ -547,6 +547,25 @@ class TransactionMetadataTest {
       .hasMessageContaining("XRP drops amount must be a plain integer string");
   }
 
+  @Test
+  void parentBatchIdAndMetadataDeliveredAmountRoundTrip() throws JsonProcessingException, JSONException {
+    String json = "{" +
+      "\"DeliveredAmount\":\"1000000\"," +
+      "\"ParentBatchID\":\"0417D018425E88CF11F89FA69B73851632EE7E32507410189500DB857D41CDEA\"," +
+      "\"TransactionIndex\":0," +
+      "\"TransactionResult\":\"tesSUCCESS\"," +
+      "\"delivered_amount\":\"1000000\"" +
+      "}";
+
+    TransactionMetadata metadata = objectMapper.readValue(json, TransactionMetadata.class);
+
+    assertThat(metadata.parentBatchId()).isEqualTo(
+      Optional.of(Hash256.of("0417D018425E88CF11F89FA69B73851632EE7E32507410189500DB857D41CDEA"))
+    );
+    assertThat(metadata.metadataDeliveredAmount()).isEqualTo(Optional.of(XrpCurrencyAmount.ofDrops(1000000)));
+    JSONAssert.assertEquals(json, objectMapper.writeValueAsString(metadata), JSONCompareMode.STRICT);
+  }
+
   private static String metadataJson(String deliveredAmountLiteral) {
     return "{" +
       "\"AffectedNodes\":[]," +

@@ -52,6 +52,12 @@ import org.xrpl.xrpl4j.model.transactions.LoanSet;
 import org.xrpl.xrpl4j.model.transactions.Signer;
 import org.xrpl.xrpl4j.model.transactions.Transaction;
 
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Objects;
 import java.util.Set;
@@ -72,13 +78,16 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
 
   private final ServerSecretSupplier serverSecretSupplier;
 
+  // Used to convert each key identifier to bytes when deriving a seed.
+  private final Charset keyIdentifierCharset;
+
   // Supplied to the loading cache on each create.
   private final BcSignatureService commonBcSignatureService;
 
   /**
    * Required-args Constructor.
    *
-   * @param serverSecretSupplier A {@link ServerSecretSupplier} that can be used to generate seed values, which can
+   * @param serverSecretSupplier A {@link ServerSecretSupplier} that can be used to generate seed values.
    */
   public BcDerivedKeySignatureService(final ServerSecretSupplier serverSecretSupplier) {
     this(
@@ -88,9 +97,9 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
   }
 
   /**
-   * Required-args Constructor.
+   * Required-args Constructor that encodes each key identifier as UTF-8.
    *
-   * @param serverSecretSupplier A {@link ServerSecretSupplier} that can be used to generate seed values, which can
+   * @param serverSecretSupplier A {@link ServerSecretSupplier} that can be used to generate seed values.
    * @param caffeineSpec         A {@link CaffeineSpec} that can be initialized externally to configure the Caffeine
    *                             cache constructed by this service.
    */
@@ -98,6 +107,32 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
     final ServerSecretSupplier serverSecretSupplier,
     final CaffeineSpec caffeineSpec
   ) {
+    this(serverSecretSupplier, caffeineSpec, StandardCharsets.UTF_8);
+  }
+
+  /**
+   * Required-args Constructor that allows the charset used to encode each key identifier to be specified.
+   *
+   * <p>Prefer the constructors that default to UTF-8. This constructor exists for deployments that derived keys with a
+   * version of this library that encoded key identifiers using the JVM's default charset, and that use identifiers
+   * containing non-ASCII characters. Such a deployment only derives the same keys as before by supplying the default
+   * charset of the JVM that originally derived them (for example, {@code Charset.forName("windows-1252")}).</p>
+   *
+   * @param serverSecretSupplier A {@link ServerSecretSupplier} that can be used to generate seed values.
+   * @param caffeineSpec         A {@link CaffeineSpec} that can be initialized externally to configure the Caffeine
+   *                             cache constructed by this service.
+   * @param keyIdentifierCharset The {@link Charset} used to convert each
+   *                             {@link PrivateKeyReference#keyIdentifier()} to bytes when deriving a seed. Changing
+   *                             this value changes the keys derived for identifiers that the two charsets encode
+   *                             differently. Signing with, or deriving a key for, an identifier that this charset
+   *                             cannot encode throws an {@link IllegalArgumentException}.
+   */
+  public BcDerivedKeySignatureService(
+    final ServerSecretSupplier serverSecretSupplier,
+    final CaffeineSpec caffeineSpec,
+    final Charset keyIdentifierCharset
+  ) {
+    this.keyIdentifierCharset = Objects.requireNonNull(keyIdentifierCharset);
     this.serverSecretSupplier = Objects.requireNonNull(serverSecretSupplier);
     this.transactionSignerCache = Caffeine.from(Objects.requireNonNull(caffeineSpec))
       .build(this::constructTransactionSigner);
@@ -261,7 +296,8 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
    * is loaded into memory.
    *
    * @param accountIdentifier A {@link String} that is combined with an in-memory server secret to deterministically
-   *                          generate a seed for entropy.
+   *                          generate a seed for entropy. This value is encoded using the charset supplied to
+   *                          this service (UTF-8 by default), never the JVM's default charset.
    *
    * @return A {@link Seed} that can be used to generate an XRPL public/private key pair.
    *
@@ -283,7 +319,7 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
       passphraseBytes = Hashing.hmacSha512(
           serverSecretBytes // <-- This is equivalent to the `passphraseBytes` in the xrpl.org docs.
         )
-        .hashBytes(accountIdentifier.getBytes())
+        .hashBytes(encodeKeyIdentifier(accountIdentifier))
         .asBytes();
       return Seed.ed25519SeedFromPassphrase(Passphrase.of(passphraseBytes));
     } finally {
@@ -298,7 +334,8 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
    * is loaded into memory.
    *
    * @param accountIdentifier A {@link String} that is combined with an in-memory server secret to deterministically
-   *                          generate a seed for entropy.
+   *                          generate a seed for entropy. This value is encoded using the charset supplied to
+   *                          this service (UTF-8 by default), never the JVM's default charset.
    *
    * @return A {@link Seed} that can be used to generate an XRPL public/private key pair.
    *
@@ -320,13 +357,41 @@ public class BcDerivedKeySignatureService implements SignatureService<PrivateKey
       passphraseBytes = Hashing.hmacSha512(
           serverSecretBytes // <-- This is equivalent to the `passphraseBytes` in the xrpl.org docs.
         )
-        .hashBytes(accountIdentifier.getBytes())
+        .hashBytes(encodeKeyIdentifier(accountIdentifier))
         .asBytes();
       return Seed.secp256k1SeedFromPassphrase(Passphrase.of(passphraseBytes));
     } finally {
       // Zero-out all bytes in both local arrays so secret material exists in-memory for as little time as possible.
       Arrays.fill(serverSecretBytes, (byte) 0);
       Arrays.fill(passphraseBytes, (byte) 0);
+    }
+  }
+
+  /**
+   * Convert a key identifier to bytes using this service's charset, rejecting any identifier that the charset cannot
+   * represent exactly. {@link String#getBytes(Charset)} would instead replace each unencodable character with the
+   * charset's replacement byte (usually {@code ?}), so that distinct identifiers would derive the same key.
+   *
+   * @param keyIdentifier A {@link String} to encode.
+   *
+   * @return A byte array containing the encoded identifier.
+   *
+   * @throws IllegalArgumentException if {@code keyIdentifier} cannot be encoded using this service's charset.
+   */
+  private byte[] encodeKeyIdentifier(final String keyIdentifier) {
+    try {
+      final ByteBuffer encoded = keyIdentifierCharset.newEncoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .encode(CharBuffer.wrap(keyIdentifier));
+      final byte[] bytes = new byte[encoded.remaining()];
+      encoded.get(bytes);
+      return bytes;
+    } catch (CharacterCodingException e) {
+      // The identifier is deliberately left out of the message.
+      throw new IllegalArgumentException(
+        "keyIdentifier contains characters that cannot be encoded as " + keyIdentifierCharset.name(), e
+      );
     }
   }
 

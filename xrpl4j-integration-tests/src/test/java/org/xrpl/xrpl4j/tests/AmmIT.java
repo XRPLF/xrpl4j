@@ -59,6 +59,7 @@ import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.util.stream.Collectors;
 
 @DisabledIf(value = "shouldNotRun", disabledReason = "AmmIT only runs on local rippled node or devnet.")
@@ -69,7 +70,9 @@ public class AmmIT extends AbstractIT {
       System.getProperty("useClioTestnet") != null;
   }
 
-  String xrpl4jCoin = Strings.padEnd(BaseEncoding.base16().encode("xrpl4jCoin".getBytes()), 40, '0');
+  String xrpl4jCoin = Strings.padEnd(
+    BaseEncoding.base16().encode("xrpl4jCoin".getBytes(StandardCharsets.UTF_8)), 40, '0'
+  );
   String usd = "USD";
 
   @Test

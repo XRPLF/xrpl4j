@@ -30,6 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.xrpl.xrpl4j.codec.addresses.exceptions.EncodingFormatException;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 public class Base58Test {
@@ -38,7 +39,7 @@ public class Base58Test {
 
   @Test
   public void testEncodeDecodeString() throws Exception {
-    byte[] decoded = "Hello World".getBytes();
+    byte[] decoded = "Hello World".getBytes(StandardCharsets.UTF_8);
     String encoded = "JxErpTiA7PhnBMd";
     assertThat(Base58.encode(decoded)).isEqualTo(encoded);
     assertThat(Base58.decode(encoded)).isEqualTo(decoded);
@@ -70,7 +71,7 @@ public class Base58Test {
 
   @Test
   public void testEncodeDecodeChecked() {
-    byte[] input = "123456789".getBytes();
+    byte[] input = "123456789".getBytes(StandardCharsets.UTF_8);
     String encoded = AddressBase58.encodeChecked(input, Lists.newArrayList(Version.ACCOUNT_ID));
     assertThat(encoded).isEqualTo("rnaC7gW34M77Kneb78s");
 

@@ -29,6 +29,8 @@ import org.junit.jupiter.api.Test;
 import org.xrpl.xrpl4j.codec.addresses.exceptions.DecodeException;
 import org.xrpl.xrpl4j.codec.addresses.exceptions.EncodingFormatException;
 
+import java.nio.charset.StandardCharsets;
+
 public class AddressBase58Test {
 
   @Test
@@ -62,7 +64,7 @@ public class AddressBase58Test {
   public void decodeDataWithoutExpectedLength() {
     Decoded expected = Decoded.builder()
       .version(Version.ACCOUNT_ID)
-      .bytes(UnsignedByteArray.of("123456789".getBytes()))
+      .bytes(UnsignedByteArray.of("123456789".getBytes(StandardCharsets.UTF_8)))
       .build();
 
     Decoded decoded = AddressBase58.decode("rnaC7gW34M77Kneb78s", Version.ACCOUNT_ID);
@@ -73,7 +75,7 @@ public class AddressBase58Test {
   public void decodeDataWithExpectedLength() {
     Decoded expected = Decoded.builder()
       .version(Version.ACCOUNT_ID)
-      .bytes(UnsignedByteArray.of("123456789".getBytes()))
+      .bytes(UnsignedByteArray.of("123456789".getBytes(StandardCharsets.UTF_8)))
       .build();
 
     Decoded decoded = AddressBase58.decode(

@@ -70,6 +70,7 @@ import org.xrpl.xrpl4j.model.transactions.TransferFee;
 import org.xrpl.xrpl4j.model.transactions.TrustSet;
 import org.xrpl.xrpl4j.model.transactions.XrpCurrencyAmount;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 
@@ -230,7 +231,7 @@ public class EscrowIT extends AbstractIT {
 
     //////////////////////
     // Create Secret Escrow CryptoCondition/Fulfillment Pair.
-    final byte[] secret = "shh".getBytes();
+    final byte[] secret = "shh".getBytes(StandardCharsets.UTF_8);
     final PreimageSha256Fulfillment executeEscrowFulfillment = PreimageSha256Fulfillment.from(secret);
 
     //////////////////////
@@ -314,7 +315,7 @@ public class EscrowIT extends AbstractIT {
 
     //////////////////////
     // Create Secret Escrow CryptoCondition/Fulfillment Pair.
-    final byte[] secret = "shh".getBytes();
+    final byte[] secret = "shh".getBytes(StandardCharsets.UTF_8);
     final PreimageSha256Fulfillment escrowFulfillment = PreimageSha256Fulfillment.from(secret);
 
     //////////////////////

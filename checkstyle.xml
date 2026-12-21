@@ -67,6 +67,15 @@
       <property name="allowNonPrintableEscapes" value="true"/>
     </module>
     <module name="AvoidStarImport"/>
+    <!-- Rejects String.getBytes() without a charset. This is a text match, so it also flags a no-argument getBytes()
+         method of any other type. Annotate such a call with @SuppressWarnings("StringGetBytesWithoutCharset"). -->
+    <module name="RegexpSinglelineJava">
+      <property name="id" value="StringGetBytesWithoutCharset"/>
+      <property name="format" value="\.getBytes\(\s*\)"/>
+      <property name="ignoreComments" value="true"/>
+      <property name="message"
+                value="String.getBytes() uses the default charset of the JVM, so pass an explicit charset, e.g., StandardCharsets.UTF_8. If this is not a String, add @SuppressWarnings(&quot;StringGetBytesWithoutCharset&quot;)."/>
+    </module>
     <module name="OneTopLevelClass"/>
     <module name="NoLineWrap"/>
     <module name="EmptyBlock">

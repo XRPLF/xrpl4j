@@ -1293,7 +1293,7 @@ object, and returned JSON that did not describe the bytes faithfully. Each of th
 | A field of any type other than object inside an array    | Read as an array element, then re-read as an object     |
 | A nested object that ends before its end marker (`E1`)   | Read as if the end marker were present                  |
 | An array that ends before its end marker (`F1`)          | Read as if the end marker were present                  |
-| A path set that ends before its end marker (`00`)        | Read as if the end marker were present                  |
+| A path set that ends before its end marker (`00`)        | Read as if the end marker were present (v7.0.0 too)     |
 
 `STObjectType.toJson` also rejects an object end marker anywhere in the object's own bytes; previously it stopped
 there and dropped the bytes after it.

@@ -114,7 +114,7 @@ public class HopType extends SerializedType<HopType> {
       }
 
       hop.issuer().ifPresent(issuer -> {
-        if (!new AccountIdType().fromJson(issuer).toHex().equals(issuerHex)) {
+        if (!issuer.isTextual() || !new AccountIdType().fromJson(issuer).toHex().equals(issuerHex)) {
           throw new IllegalArgumentException("Bad path element: issuer does not match MPT issuance id issuer");
         }
       });

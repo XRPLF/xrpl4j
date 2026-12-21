@@ -107,4 +107,14 @@ class HopTypeTest {
       .hasMessage("Bad path element: issuer does not match MPT issuance id issuer");
   }
 
+  @Test
+  void nonTextIssuerWithMptIssuanceIdIsRejected() throws JsonProcessingException {
+    JsonNode hop = objectMapper.readTree(
+      "{\"mpt_issuance_id\":\"00000001B5F762798A53D543A014CAF8B297CFF8F2F937E8\",\"issuer\":5}");
+
+    assertThatThrownBy(() -> codec.fromJson(hop))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("Bad path element: issuer does not match MPT issuance id issuer");
+  }
+
 }

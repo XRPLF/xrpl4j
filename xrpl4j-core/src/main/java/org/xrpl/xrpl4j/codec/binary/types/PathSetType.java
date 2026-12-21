@@ -54,13 +54,18 @@ public class PathSetType extends SerializedType<PathSetType> {
   @Override
   public PathSetType fromParser(BinaryParser parser) {
     UnsignedByteArray byteArray = UnsignedByteArray.empty();
+    boolean reachedEndMarker = false;
     while (parser.hasMore()) {
       byteArray.append(new PathType().fromParser(parser).value());
       UnsignedByteArray nextByte = parser.read(1);
       byteArray.append(nextByte);
       if (nextByte.hexValue().equals(PATHSET_END_HEX)) {
+        reachedEndMarker = true;
         break;
       }
+    }
+    if (!reachedEndMarker) {
+      throw new IllegalArgumentException("Missing end-of-path-set marker.");
     }
     return new PathSetType(byteArray);
   }

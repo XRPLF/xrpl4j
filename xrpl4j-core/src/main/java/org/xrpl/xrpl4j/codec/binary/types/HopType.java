@@ -27,7 +27,6 @@ import org.xrpl.xrpl4j.codec.addresses.UnsignedByte;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
 import org.xrpl.xrpl4j.codec.binary.BinaryCodecObjectMapperFactory;
 import org.xrpl.xrpl4j.codec.binary.serdes.BinaryParser;
-import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceId;
 
 import java.util.Locale;
@@ -115,7 +114,7 @@ public class HopType extends SerializedType<HopType> {
       }
 
       hop.issuer().ifPresent(issuer -> {
-        if (!issuanceId.isIssuer(Address.of(issuer.asText()))) {
+        if (!new AccountIdType().fromJson(issuer).toHex().equals(issuerHex)) {
           throw new IllegalArgumentException("Bad path element: issuer does not match MPT issuance id issuer");
         }
       });

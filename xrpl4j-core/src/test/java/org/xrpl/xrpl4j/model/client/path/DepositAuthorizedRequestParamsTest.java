@@ -56,7 +56,7 @@ public class DepositAuthorizedRequestParamsTest extends AbstractJsonTest {
       .ledgerSpecifier(LedgerSpecifier.VALIDATED)
       .build();
 
-    assertThat(params.ledgerSpecifier().equals(LedgerSpecifier.VALIDATED));
+    assertThat(params.ledgerSpecifier()).isEqualTo(LedgerSpecifier.VALIDATED);
 
     String json = "{" +
       "  \"source_account\": \"" + SOURCE_ACCOUNT.value() + "\"," +
@@ -74,7 +74,7 @@ public class DepositAuthorizedRequestParamsTest extends AbstractJsonTest {
       .destinationAccount(DESTINATION_ACCOUNT)
       .ledgerSpecifier(LedgerSpecifier.CURRENT)
       .build();
-    assertThat(params.ledgerSpecifier().equals(LedgerSpecifier.CURRENT));
+    assertThat(params.ledgerSpecifier()).isEqualTo(LedgerSpecifier.CURRENT);
 
     String json = "{" +
       "  \"source_account\": \"" + SOURCE_ACCOUNT.value() + "\"," +
@@ -93,7 +93,7 @@ public class DepositAuthorizedRequestParamsTest extends AbstractJsonTest {
       .ledgerSpecifier(LedgerSpecifier.CLOSED)
       .build();
 
-    assertThat(params.ledgerSpecifier().equals(LedgerSpecifier.CLOSED));
+    assertThat(params.ledgerSpecifier()).isEqualTo(LedgerSpecifier.CLOSED);
 
     String json = "{" +
       "  \"source_account\": \"" + SOURCE_ACCOUNT.value() + "\"," +
@@ -111,7 +111,7 @@ public class DepositAuthorizedRequestParamsTest extends AbstractJsonTest {
       .destinationAccount(DESTINATION_ACCOUNT)
       .ledgerSpecifier(LedgerSpecifier.of(LEDGER_HASH))
       .build();
-    assertThat(params.ledgerSpecifier().equals(LedgerSpecifier.CURRENT));
+    assertThat(params.ledgerSpecifier()).isEqualTo(LedgerSpecifier.of(LEDGER_HASH));
 
     String json = "{" +
       "  \"source_account\": \"" + SOURCE_ACCOUNT.value() + "\"," +
@@ -129,7 +129,7 @@ public class DepositAuthorizedRequestParamsTest extends AbstractJsonTest {
       .destinationAccount(DESTINATION_ACCOUNT)
       .ledgerSpecifier(LedgerSpecifier.of(LedgerIndex.of(UnsignedInteger.ONE)))
       .build();
-    assertThat(params.ledgerSpecifier().equals(LedgerSpecifier.CURRENT));
+    assertThat(params.ledgerSpecifier()).isEqualTo(LedgerSpecifier.of(LedgerIndex.of(UnsignedInteger.ONE)));
 
     String json = "{" +
       "  \"source_account\": \"" + SOURCE_ACCOUNT.value() + "\"," +
@@ -154,7 +154,7 @@ public class DepositAuthorizedRequestParamsTest extends AbstractJsonTest {
       .ledgerSpecifier(LedgerSpecifier.of(LedgerIndex.of(UnsignedInteger.ONE)))
       .build();
 
-    assertThat(params.ledgerSpecifier().equals(LedgerSpecifier.of(LedgerIndex.of(UnsignedInteger.ONE))));
+    assertThat(params.ledgerSpecifier()).isEqualTo(LedgerSpecifier.of(LedgerIndex.of(UnsignedInteger.ONE)));
 
     String json = "{" +
       "  \"source_account\": \"" + SOURCE_ACCOUNT.value() + "\"," +
@@ -210,8 +210,8 @@ public class DepositAuthorizedRequestParamsTest extends AbstractJsonTest {
       .sourceAccount(SOURCE_ACCOUNT)
       .destinationAccount(DESTINATION_ACCOUNT)
       .build();
-    assertThat(params.sourceAccount().equals(SOURCE_ACCOUNT));
-    assertThat(params.destinationAccount().equals(DESTINATION_ACCOUNT));
-    assertThat(params.ledgerSpecifier().equals(LedgerSpecifier.CURRENT));
+    assertThat(params.sourceAccount()).isEqualTo(SOURCE_ACCOUNT);
+    assertThat(params.destinationAccount()).isEqualTo(DESTINATION_ACCOUNT);
+    assertThat(params.ledgerSpecifier()).isEqualTo(LedgerSpecifier.CURRENT);
   }
 }

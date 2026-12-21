@@ -207,8 +207,8 @@ public class XAddressTest {
     );
     assertThat(xAddress).isEqualTo(mainnetXAddress);
 
-    assertThat(addressCodec.isValidClassicAddress(fromXAddress.classicAddress()));
-    assertThat(addressCodec.isValidXAddress(xAddress));
+    assertThat(addressCodec.isValidClassicAddress(fromXAddress.classicAddress())).isTrue();
+    assertThat(addressCodec.isValidXAddress(xAddress)).isTrue();
   }
 
   @ParameterizedTest
@@ -235,8 +235,8 @@ public class XAddressTest {
     );
     assertThat(xAddress).isEqualTo(testnetXAddress);
 
-    assertThat(addressCodec.isValidClassicAddress(fromXAddress.classicAddress()));
-    assertThat(addressCodec.isValidXAddress(xAddress));
+    assertThat(addressCodec.isValidClassicAddress(fromXAddress.classicAddress())).isTrue();
+    assertThat(addressCodec.isValidXAddress(xAddress)).isTrue();
   }
 
   @Test

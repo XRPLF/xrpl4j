@@ -175,35 +175,21 @@ public interface LedgerObject {
 
     /**
      * The {@link LedgerEntryType} for {@code AmmObject} ledger objects.
-     *
-     * <p>This constant will be marked {@link Beta} until the AMM amendment is enabled on mainnet. Its API is subject
-     * to change.</p>
      */
-    @Beta
     AMM("AMM"),
 
     /**
      * The {@link LedgerEntryType} for {@code DID} ledger objects.
-     *
-     * <p>This constant will be marked {@link Beta} until the featureDID amendment is enabled on mainnet.
-     * Its API is subject to change.</p>
      */
-    @Beta
     DID("DID"),
 
     /**
      * The {@link LedgerEntryType} for {@code Oracle} ledger objects.
-     *
-     * <p>This constant will be marked {@link Beta} until the featurePriceOracle amendment is enabled on mainnet.
-     * Its API is subject to change.</p>
      */
-    @Beta
     ORACLE("Oracle"),
 
-    @Beta
     MP_TOKEN_ISSUANCE("MPTokenIssuance"),
 
-    @Beta
     MP_TOKEN("MPToken"),
 
     /**

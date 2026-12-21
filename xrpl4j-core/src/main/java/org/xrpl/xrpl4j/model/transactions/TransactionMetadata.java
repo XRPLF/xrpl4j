@@ -129,6 +129,13 @@ public interface TransactionMetadata {
   @JsonProperty("ParentBatchID")
   Optional<Hash256> parentBatchId();
 
+  /**
+   * For a partial payment, this field records the amount of currency actually delivered to the destination. To avoid
+   * errors when reading transactions, instead use {@link #deliveredAmount()} (the {@code delivered_amount} field),
+   * which is provided for all Payment transactions, partial or not.
+   *
+   * @return An optionally-present {@link CurrencyAmount} denoting the amount recorded in the metadata itself.
+   */
   @JsonProperty("DeliveredAmount")
   Optional<CurrencyAmount> metadataDeliveredAmount();
 

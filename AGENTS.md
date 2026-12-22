@@ -6,9 +6,39 @@
   `git merge origin/main` on the branch and push normally. Do not rebase a branch that has already
   been pushed, and never force-push (`--force` or `--force-with-lease`) to a shared branch.
 - Rebasing is acceptable only for commits that have never left the local machine.
-- Do all file-changing work in a git worktree under `.claude/worktrees/`. Remove the worktree only
-  after the user says the work is done.
-- Use the name `xrpld` (not `rippled`) for the server in new Javadoc, comments, and commit messages.
+- After merging `origin/main` into a branch, resolve conflicts and run the unit tests for the touched
+  modules before pushing.
+- Do all file-changing work in a git worktree under `.claude/worktrees/`. Reuse the worktree for the
+  branch if one exists; otherwise create one with
+  `git worktree add .claude/worktrees/<name> <branch>`. Remove the worktree only after the user says
+  the work is done.
+- Agents working in parallel must not touch each other's branches or worktrees.
+
+## Writing
+
+- Use the name `xrpld` (not `rippled`) for the server in new Javadoc, comments, commit messages, PR
+  descriptions, and review replies.
+- Do not name partners, customers, or the people who reported an issue in code, commits, PRs, or
+  docs.
+
+## Pull requests
+
+- Merging a pull request to `main` is acceptable when CI is green, at least one reviewer other than
+  the author has approved, and the user has said to merge it.
+- Do not resolve review threads written by humans; reply and leave them open. Threads opened by a
+  review bot may be resolved after replying with what was done or why no change is needed.
+- Branch protection on `main` requires one approval given after the last push, every review thread
+  resolved, the branch up to date with `main`, and these jobs green: `build_jdk_*` (8, 11, 17, 21,
+  non_us, semeru, zulu), `build_android`, `build_devnet_its`, `build_testnet_clio_its`, and
+  `build_testnet_reporting_its`. `codecov/patch` is not a required check.
+- Every push dismisses the current approval. Do not push cosmetic changes to a pull request that is
+  already approved.
+- Integration test jobs run against live networks and can fail for reasons unrelated to a change. If
+  one fails after a push, read the log first. If the failure is unrelated, rerun that job once with
+  `gh run rerun --job <id>` and say so when reporting. If the change touches integration test
+  infrastructure, assume the failure is real until the log shows otherwise.
+- Finish each task with a short status report: what changed, which checks are green, and what is
+  left for the maintainer.
 
 ## Squash-merge commit messages
 

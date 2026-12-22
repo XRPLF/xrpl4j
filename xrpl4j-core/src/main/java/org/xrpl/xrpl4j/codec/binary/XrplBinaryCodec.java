@@ -436,7 +436,9 @@ public class XrplBinaryCodec {
    *                                  once or contains an array end marker, an array in it contains anything other
    *                                  than objects, or a field's value is not valid for the field's type.
    *                                  {@code xrpld} rejects all of these, so none can occur in a validated
-   *                                  transaction.
+   *                                  transaction. It is also thrown if {@code encodedTransaction} starts with a
+   *                                  multi-signing prefix but is shorter than that prefix and its 40-character
+   *                                  suffix.
    */
   public String decode(String encodedTransaction) {
     final String nonSignPrefixHex;
@@ -445,6 +447,13 @@ public class XrplBinaryCodec {
     } else if (isMultiSignPrefix(encodedTransaction)) {
       // The suffix is always a Hash160, which is 160 bits/20 bytes, which is 40 HEX chars.
       final int suffixLength = 40;
+      final int minimumLength = TRX_MULTI_SIGNATURE_PREFIX.length() + suffixLength;
+      if (encodedTransaction.length() < minimumLength) {
+        throw new IllegalArgumentException(
+          "multi-signing hex must be at least " + minimumLength + " characters (prefix and suffix) but was " +
+            encodedTransaction.length() + " characters"
+        );
+      }
       nonSignPrefixHex = encodedTransaction.substring(
         TRX_MULTI_SIGNATURE_PREFIX.length(), encodedTransaction.length() - suffixLength
       );

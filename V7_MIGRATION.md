@@ -1379,7 +1379,7 @@ try {
 try {
   binaryCodec.decode(hex);
 } catch (IllegalArgumentException e) {
-  // handle a short multi-signing payload
+  // handle invalid input
 }
 ```
 

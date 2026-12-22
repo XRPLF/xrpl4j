@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.skyscreamer.jsonassert.JSONAssert;
 import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
@@ -445,6 +446,36 @@ class XrplBinaryCodecTest {
       Payment.class
     );
     Assertions.assertThat(transaction).isEqualTo(paymentWithoutSigners);
+  }
+
+  private static Stream<Arguments> multiSignPrefixesWithShortLengths() {
+    return Stream.of(
+      XrplBinaryCodec.TRX_MULTI_SIGNATURE_PREFIX,
+      XrplBinaryCodec.COUNTERPARTY_MULTI_SIGNATURE_PREFIX,
+      XrplBinaryCodec.SPONSOR_MULTI_SIGNATURE_PREFIX
+    ).flatMap(prefix -> IntStream.of(8, 10, 46, 47).mapToObj(length -> Arguments.of(prefix, length)));
+  }
+
+  @ParameterizedTest
+  @MethodSource("multiSignPrefixesWithShortLengths")
+  void decodeRejectsMultiSignPrefixedHexShorterThanPrefixAndSuffix(String prefix, int length) {
+    String encodedTransaction = Strings.padEnd(prefix, length, '0');
+
+    assertThatThrownBy(() -> encoder.decode(encodedTransaction))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage(
+        "multi-signing hex must be at least 48 characters (prefix and suffix) but was " + length + " characters"
+      );
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    XrplBinaryCodec.TRX_MULTI_SIGNATURE_PREFIX,
+    XrplBinaryCodec.COUNTERPARTY_MULTI_SIGNATURE_PREFIX,
+    XrplBinaryCodec.SPONSOR_MULTI_SIGNATURE_PREFIX
+  })
+  void decodeAcceptsMultiSignPrefixedHexOfPrefixAndSuffixOnly(String prefix) {
+    assertThat(encoder.decode(Strings.padEnd(prefix, 48, '0'))).isEqualTo("{}");
   }
 
   @Test

@@ -77,6 +77,8 @@ Version 7.0.0 introduces several breaking changes:
     marker now throw `IllegalArgumentException`.
 31. **`BinaryParser` no longer wraps `IllegalArgumentException`** — `readFieldValue` and `readType` let it propagate,
     so `XrplBinaryCodec.decode` reports invalid input with the original exception.
+32. **`XrplBinaryCodec.decode` throws `IllegalArgumentException` for a short multi-signing payload** instead of
+    `StringIndexOutOfBoundsException`. v7.0.0 also throws `StringIndexOutOfBoundsException` for such a payload.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
 than breaking changes, and are described in
@@ -1349,6 +1351,35 @@ try {
   binaryCodec.decode(hex);
 } catch (IllegalArgumentException e) {
   // handle invalid input
+}
+```
+
+### 32. `XrplBinaryCodec.decode` throws `IllegalArgumentException` for a short multi-signing payload
+
+`XrplBinaryCodec.decode` strips a multi-signing prefix (`534D5400`, `43504D00` or `53504D00`) and the 40-character
+signer account ID suffix before it decodes the rest. A string that started with one of these prefixes but was shorter
+than 48 characters made `String.substring()` throw `StringIndexOutOfBoundsException`, v7.0.0 included. It now throws
+`IllegalArgumentException` and names the shortfall:
+
+```
+multi-signing hex must be at least 48 characters (prefix and suffix) but was <length> characters
+```
+
+**Migration:**
+
+```java
+// Before (v7.0.0 and earlier):
+try {
+  binaryCodec.decode(hex);
+} catch (StringIndexOutOfBoundsException e) {
+  // handle a short multi-signing payload
+}
+
+// After:
+try {
+  binaryCodec.decode(hex);
+} catch (IllegalArgumentException e) {
+  // handle a short multi-signing payload
 }
 ```
 

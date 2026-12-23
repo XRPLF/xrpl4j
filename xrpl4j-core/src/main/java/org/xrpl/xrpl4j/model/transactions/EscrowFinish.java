@@ -291,7 +291,7 @@ public interface EscrowFinish extends Transaction {
         // We should check that the fulfillment()'s value matches the raw value.
         Preconditions.checkState(
           Arrays.equals(CryptoConditionWriter.writeFulfillment(fulfillment().get()),
-            BaseEncoding.base16().decode(fulfillmentRawValue().get())),
+            BaseEncoding.base16().decode(fulfillmentRawValue().get().toUpperCase(Locale.US))),
           "fulfillment and fulfillmentRawValue should be equivalent if both are present."
         );
         return this;

@@ -20,6 +20,7 @@ package org.xrpl.xrpl4j.model.transactions;
  * =========================LICENSE_END==================================
  */
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
@@ -141,17 +142,34 @@ public interface EscrowCreate extends Transaction {
   Optional<Condition> condition();
 
   /**
-   * The raw, hex-encoded PREIMAGE-SHA-256 crypto-condition of the escrow, exactly as it appears in the ledger.
+   * The raw, hex-encoded crypto-condition of the escrow, exactly as it appears in the ledger. This field is only
+   * present if a {@link Condition} cannot represent that value exactly, in which case {@link #condition()} is empty.
    *
-   * <p>Developers should prefer setting {@link #condition()} and leaving this field empty when constructing a new
-   * {@link EscrowCreate}. This field is used to serialize and deserialize the {@code "Condition"} field in JSON,
-   * because xrpld accepts some conditions that a {@link Condition} cannot represent exactly, such as conditions with a
-   * DER length field that is padded with leading zeros.</p>
+   * <p>xrpld accepts some conditions that a {@link Condition} cannot represent exactly, such as conditions with a DER
+   * length field that is padded with leading zeros. Developers should set {@link #condition()} and leave this field
+   * empty when constructing a new {@link EscrowCreate}. If this field is set to a value that a {@link Condition} can
+   * represent, the value is moved to {@link #condition()}. Use {@link #conditionHex()} to read the hex-encoded
+   * condition in either case.</p>
    *
-   * @return An {@link Optional} {@link String} containing the hex-encoded PREIMAGE-SHA-256 condition.
+   * <p>The {@code "Condition"} JSON field is read into this field through a {@link JsonAlias}, and is written from
+   * {@link #conditionHex()}.</p>
+   *
+   * @return An {@link Optional} {@link String} containing the hex-encoded condition.
+   */
+  @JsonProperty(value = "conditionRawValue", access = JsonProperty.Access.WRITE_ONLY)
+  @JsonAlias("Condition")
+  Optional<String> conditionRawValue();
+
+  /**
+   * The hex-encoded value of the {@code "Condition"} field, taken from whichever of {@link #condition()} and
+   * {@link #conditionRawValue()} is present.
+   *
+   * @return An {@link Optional} {@link String} that is empty only if the escrow has no condition.
    */
   @JsonProperty("Condition")
-  Optional<String> conditionRawValue();
+  default Optional<String> conditionHex() {
+    return EscrowConditionNormalizer.toHex(condition(), conditionRawValue());
+  }
 
   /**
    * Validate cancelAfter, finishAfter, and condition fields.
@@ -167,22 +185,24 @@ public interface EscrowCreate extends Transaction {
   }
 
   /**
-   * Normalization method to try to get {@link #condition()} and {@link #conditionRawValue()} to match.
+   * Normalization method to ensure that at most one of {@link #condition()} and {@link #conditionRawValue()} is
+   * present.
    *
-   * <p>If only one of the fields is present, the other is populated from it, except that {@link #condition()} is left
-   * empty if a {@link Condition} cannot represent {@link #conditionRawValue()} exactly. If both fields are present,
-   * they must be equivalent.</p>
+   * <p>Storing only one of them means that clearing or replacing {@link #condition()} on a copy of this object cannot
+   * leave a stale raw value behind. If both fields are set, they must be equivalent.</p>
    *
    * @return A normalized {@link EscrowCreate}.
    */
   @Value.Check
   default EscrowCreate normalizeCondition() {
-    return EscrowConditionNormalizer.normalize(
+    return EscrowConditionNormalizer.normalizeToOne(
       this,
       condition(),
       conditionRawValue(),
-      condition -> EscrowCreate.builder().from(this).condition(condition).build(),
-      rawValue -> EscrowCreate.builder().from(this).conditionRawValue(rawValue).build()
+      condition -> EscrowCreate.builder().from(this)
+        .condition(condition)
+        .conditionRawValue(Optional.empty())
+        .build()
     );
   }
 }

@@ -1458,6 +1458,39 @@ The `LendingProtocolV1_2`-gated vault flags — `tfVaultDepositBlock`/`tfVaultDe
 v7.0.0. They will be added once `LendingProtocolV1_2` is supported by xrpld.
 
 
+## Changes after v7.0.0
+
+These changes are not part of v7.0.0. They apply to the first release after it.
+
+### `condition()` is empty for escrow conditions that cannot be represented exactly
+
+xrpld accepts escrow conditions that a `Condition` cannot represent exactly, such as a condition with a DER length field
+that is padded with leading zeros. In v7.0.0, `EscrowCreate`, `EscrowObject` and `MetaEscrowObject` either failed to
+deserialize such a condition, or returned a `condition()` that serialized to different bytes than the ledger contains.
+
+On these three types, `condition()` is now empty for such a condition, and the new `conditionRawValue()` contains its
+hex-encoded value. An empty `condition()` therefore no longer means that the escrow has no condition. The new
+`conditionHex()` is present whenever the escrow has a condition, in either form. Conditions that a `Condition` can
+represent exactly are still returned by `condition()`, and `conditionRawValue()` is empty for them.
+
+**Migration:**
+
+```java
+// Before (v7.0.0)
+if (!escrow.condition().isPresent()) {
+  // the escrow has no condition
+}
+
+// After
+if (escrow.condition().isPresent()) {
+  // the condition is available as a Condition
+} else if (escrow.conditionRawValue().isPresent()) {
+  // the escrow has a condition, but it is only available as hex
+} else {
+  // the escrow has no condition; conditionHex() is also empty
+}
+```
+
 ## Backward Compatibility
 
 - JSON serialization and deserialization use the same JSON structure as v6.x.x, with two exceptions. Property names

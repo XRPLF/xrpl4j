@@ -58,7 +58,7 @@ public final class EscrowConditionNormalizer {
   }
 
   /**
-   * Try to get {@code condition} and {@code conditionRawValue} to match.
+   * Try to get {@code condition} and {@code conditionRawValue} to match, so that both are present where possible.
    *
    * <ul>
    *   <li>If neither is present, {@code escrow} is returned unchanged.</li>
@@ -95,10 +95,7 @@ public final class EscrowConditionNormalizer {
 
     if (condition.isPresent() && conditionRawValue.isPresent()) {
       // Both will be present if a developer set them both manually, or if normalization has already happened.
-      Preconditions.checkState(
-        Arrays.equals(write(condition.get()), decodeHex(conditionRawValue.get())),
-        "condition and conditionRawValue should be equivalent if both are present."
-      );
+      checkEquivalent(condition.get(), conditionRawValue.get());
       return escrow;
     } else if (condition.isPresent()) {
       // Only happens when a developer sets condition, because JSON deserialization only sets conditionRawValue.
@@ -108,6 +105,67 @@ public final class EscrowConditionNormalizer {
     } else {
       return escrow;
     }
+  }
+
+  /**
+   * Ensure that at most one of {@code condition} and {@code conditionRawValue} is present.
+   *
+   * <ul>
+   *   <li>If {@code conditionRawValue} is empty, {@code escrow} is returned unchanged.</li>
+   *   <li>If both are present, they are checked for equivalence and only the condition is kept.</li>
+   *   <li>If only {@code conditionRawValue} is present, it is replaced by the condition that it encodes, unless a
+   *   {@link Condition} cannot represent the raw value exactly. In that case {@code escrow} is returned unchanged.</li>
+   * </ul>
+   *
+   * @param escrow            The object that contains the condition.
+   * @param condition         The typed condition of {@code escrow}, if any.
+   * @param conditionRawValue The hex-encoded condition of {@code escrow}, if any.
+   * @param withOnlyCondition Creates a copy of {@code escrow} with the supplied typed condition and no raw value.
+   * @param <T>               The type of {@code escrow}.
+   *
+   * @return A normalized {@code escrow}.
+   *
+   * @throws IllegalStateException If both forms are present but are not equivalent.
+   */
+  public static <T> T normalizeToOne(
+    final T escrow,
+    final Optional<Condition> condition,
+    final Optional<String> conditionRawValue,
+    final Function<Condition, T> withOnlyCondition
+  ) {
+    Objects.requireNonNull(escrow);
+    Objects.requireNonNull(condition);
+    Objects.requireNonNull(conditionRawValue);
+    Objects.requireNonNull(withOnlyCondition);
+
+    if (!conditionRawValue.isPresent()) {
+      return escrow;
+    } else if (condition.isPresent()) {
+      checkEquivalent(condition.get(), conditionRawValue.get());
+      return withOnlyCondition.apply(condition.get());
+    } else {
+      return parse(conditionRawValue.get()).map(withOnlyCondition).orElse(escrow);
+    }
+  }
+
+  /**
+   * Get the hex-encoded value of a condition from whichever of its two forms is present.
+   *
+   * @param condition         The typed condition, if any.
+   * @param conditionRawValue The hex-encoded condition, if any. Takes precedence over {@code condition}.
+   *
+   * @return The hex-encoded condition, or {@link Optional#empty()} if neither form is present.
+   */
+  public static Optional<String> toHex(
+    final Optional<Condition> condition,
+    final Optional<String> conditionRawValue
+  ) {
+    Objects.requireNonNull(condition);
+    Objects.requireNonNull(conditionRawValue);
+
+    return conditionRawValue.isPresent() ?
+      conditionRawValue :
+      condition.map(value -> BaseEncoding.base16().encode(write(value)));
   }
 
   /**
@@ -141,6 +199,13 @@ public final class EscrowConditionNormalizer {
       );
       return Optional.empty();
     }
+  }
+
+  private static void checkEquivalent(final Condition condition, final String conditionRawValue) {
+    Preconditions.checkState(
+      Arrays.equals(write(condition), decodeHex(conditionRawValue)),
+      "condition and conditionRawValue should be equivalent if both are present."
+    );
   }
 
   private static byte[] decodeHex(final String hex) {

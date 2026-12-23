@@ -31,6 +31,8 @@ import com.google.common.io.Resources;
 import com.google.common.primitives.UnsignedInteger;
 import com.ripple.cryptoconditions.Condition;
 import com.ripple.cryptoconditions.CryptoConditionReader;
+import com.ripple.cryptoconditions.CryptoConditionWriter;
+import com.ripple.cryptoconditions.PreimageSha256Fulfillment;
 import com.ripple.cryptoconditions.der.DerEncodingException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,10 +42,13 @@ import org.xrpl.xrpl4j.model.AbstractJsonTest;
 import org.xrpl.xrpl4j.model.client.transactions.TransactionResult;
 import org.xrpl.xrpl4j.model.ledger.EscrowObject;
 import org.xrpl.xrpl4j.model.transactions.metadata.CreatedNode;
+import org.xrpl.xrpl4j.model.transactions.metadata.ImmutableMetaEscrowObject;
 import org.xrpl.xrpl4j.model.transactions.metadata.MetaEscrowObject;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Unit tests for {@code conditionRawValue()} on {@link EscrowCreate}, {@link EscrowObject} and
@@ -109,6 +114,8 @@ class EscrowConditionRawValueTest extends AbstractJsonTest {
     EscrowCreate escrowCreate = objectMapper.readValue(escrowCreateJson(rawValue), EscrowCreate.class);
     assertThat(escrowCreate.condition()).isEmpty();
     assertThat(escrowCreate.conditionRawValue()).contains(rawValue);
+    assertThat(escrowCreate.conditionHex()).contains(rawValue);
+    assertThat(escrowCreate.unknownFields()).isEmpty();
     assertThat(conditionInJson(escrowCreate)).isEqualTo(rawValue);
 
     EscrowObject escrowObject = objectMapper.readValue(escrowObjectJson(rawValue), EscrowObject.class);
@@ -122,49 +129,104 @@ class EscrowConditionRawValueTest extends AbstractJsonTest {
     assertThat(conditionInJson(metaEscrowObject)).isEqualTo(rawValue);
   }
 
-  @Test
-  void canonicalConditionPopulatesBothFields() throws JsonProcessingException, DerEncodingException {
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void canonicalConditionsKeepOnlyTheCondition(boolean upperCase)
+    throws JsonProcessingException, DerEncodingException {
     Condition expected = canonicalCondition();
-
-    EscrowCreate escrowCreate = objectMapper.readValue(escrowCreateJson(CANONICAL_CONDITION), EscrowCreate.class);
-    assertThat(escrowCreate.condition()).contains(expected);
-    assertThat(escrowCreate.conditionRawValue()).contains(CANONICAL_CONDITION);
-
-    EscrowObject escrowObject = objectMapper.readValue(escrowObjectJson(CANONICAL_CONDITION), EscrowObject.class);
-    assertThat(escrowObject.condition()).contains(expected);
-    assertThat(escrowObject.conditionRawValue()).contains(CANONICAL_CONDITION);
-
-    MetaEscrowObject metaEscrowObject = objectMapper.readValue(
-      conditionJson(CANONICAL_CONDITION), MetaEscrowObject.class
-    );
-    assertThat(metaEscrowObject.condition()).contains(expected);
-    assertThat(metaEscrowObject.conditionRawValue()).contains(CANONICAL_CONDITION);
-  }
-
-  @Test
-  void lowerCaseConditionPopulatesBothFields() throws JsonProcessingException, DerEncodingException {
-    String rawValue = CANONICAL_CONDITION.toLowerCase(Locale.US);
+    String rawValue = upperCase ? CANONICAL_CONDITION : CANONICAL_CONDITION.toLowerCase(Locale.US);
 
     EscrowCreate escrowCreate = objectMapper.readValue(escrowCreateJson(rawValue), EscrowCreate.class);
+    assertThat(escrowCreate.condition()).contains(expected);
+    assertThat(escrowCreate.conditionRawValue()).isEmpty();
+    assertThat(escrowCreate.conditionHex()).contains(CANONICAL_CONDITION);
+    assertThat(escrowCreate.unknownFields()).isEmpty();
+    assertThat(conditionInJson(escrowCreate)).isEqualTo(CANONICAL_CONDITION);
 
-    assertThat(escrowCreate.condition()).contains(canonicalCondition());
-    assertThat(escrowCreate.conditionRawValue()).contains(rawValue);
+    EscrowObject escrowObject = objectMapper.readValue(escrowObjectJson(rawValue), EscrowObject.class);
+    assertThat(escrowObject.condition()).contains(expected);
+    assertThat(escrowObject.conditionRawValue()).isEmpty();
+    assertThat(escrowObject.conditionHex()).contains(CANONICAL_CONDITION);
+    assertThat(conditionInJson(escrowObject)).isEqualTo(CANONICAL_CONDITION);
+
+    MetaEscrowObject metaEscrowObject = objectMapper.readValue(conditionJson(rawValue), MetaEscrowObject.class);
+    assertThat(metaEscrowObject.condition()).contains(expected);
+    assertThat(metaEscrowObject.conditionRawValue()).isEmpty();
+    assertThat(metaEscrowObject.conditionHex()).contains(CANONICAL_CONDITION);
+    assertThat(conditionInJson(metaEscrowObject)).isEqualTo(CANONICAL_CONDITION);
   }
 
   @Test
-  void settingOnlyTheConditionPopulatesTheRawValue() throws DerEncodingException {
-    EscrowCreate escrowCreate = escrowCreateBuilder().condition(canonicalCondition()).build();
+  void clearingTheConditionOfACopyRemovesIt() throws JsonProcessingException {
+    EscrowCreate escrowCreate = EscrowCreate.builder()
+      .from(objectMapper.readValue(escrowCreateJson(CANONICAL_CONDITION), EscrowCreate.class))
+      .condition(Optional.empty())
+      .build();
+    assertThat(escrowCreate.conditionHex()).isEmpty();
+    assertThat(objectMapper.valueToTree(escrowCreate).has("Condition")).isFalse();
 
-    assertThat(escrowCreate.condition()).contains(canonicalCondition());
-    assertThat(escrowCreate.conditionRawValue()).contains(CANONICAL_CONDITION);
+    EscrowObject escrowObject = EscrowObject.builder()
+      .from(objectMapper.readValue(escrowObjectJson(CANONICAL_CONDITION), EscrowObject.class))
+      .condition(Optional.empty())
+      .build();
+    assertThat(escrowObject.conditionHex()).isEmpty();
+    assertThat(objectMapper.valueToTree(escrowObject).has("Condition")).isFalse();
+
+    MetaEscrowObject metaEscrowObject = ImmutableMetaEscrowObject.builder()
+      .from(objectMapper.readValue(conditionJson(CANONICAL_CONDITION), MetaEscrowObject.class))
+      .condition(Optional.empty())
+      .build();
+    assertThat(metaEscrowObject.conditionHex()).isEmpty();
+    assertThat(objectMapper.valueToTree(metaEscrowObject).has("Condition")).isFalse();
   }
 
   @Test
-  void noConditionLeavesBothFieldsEmpty() {
+  void replacingTheConditionOfACopyReplacesIt() throws JsonProcessingException, DerEncodingException {
+    Condition replacement = PreimageSha256Fulfillment.from("replacement".getBytes(StandardCharsets.UTF_8))
+      .getDerivedCondition();
+    String replacementHex = BaseEncoding.base16().encode(CryptoConditionWriter.writeCondition(replacement));
+
+    EscrowCreate escrowCreate = EscrowCreate.builder()
+      .from(objectMapper.readValue(escrowCreateJson(CANONICAL_CONDITION), EscrowCreate.class))
+      .condition(replacement)
+      .build();
+    assertThat(escrowCreate.condition()).contains(replacement);
+    assertThat(conditionInJson(escrowCreate)).isEqualTo(replacementHex);
+
+    EscrowObject escrowObject = EscrowObject.builder()
+      .from(objectMapper.readValue(escrowObjectJson(CANONICAL_CONDITION), EscrowObject.class))
+      .condition(replacement)
+      .build();
+    assertThat(escrowObject.condition()).contains(replacement);
+    assertThat(conditionInJson(escrowObject)).isEqualTo(replacementHex);
+
+    MetaEscrowObject metaEscrowObject = ImmutableMetaEscrowObject.builder()
+      .from(objectMapper.readValue(conditionJson(CANONICAL_CONDITION), MetaEscrowObject.class))
+      .condition(replacement)
+      .build();
+    assertThat(metaEscrowObject.condition()).contains(replacement);
+    assertThat(conditionInJson(metaEscrowObject)).isEqualTo(replacementHex);
+  }
+
+  @Test
+  void settingEquivalentConditionAndRawValueKeepsOnlyTheCondition() throws DerEncodingException {
+    EscrowCreate escrowCreate = escrowCreateBuilder()
+      .condition(canonicalCondition())
+      .conditionRawValue(CANONICAL_CONDITION)
+      .build();
+
+    assertThat(escrowCreate).isEqualTo(escrowCreateBuilder().condition(canonicalCondition()).build());
+    assertThat(escrowCreate.conditionRawValue()).isEmpty();
+  }
+
+  @Test
+  void noConditionLeavesAllFieldsEmpty() {
     EscrowCreate escrowCreate = escrowCreateBuilder().build();
 
     assertThat(escrowCreate.condition()).isEmpty();
     assertThat(escrowCreate.conditionRawValue()).isEmpty();
+    assertThat(escrowCreate.conditionHex()).isEmpty();
+    assertThat(objectMapper.valueToTree(escrowCreate).has("Condition")).isFalse();
   }
 
   @Test
@@ -176,6 +238,15 @@ class EscrowConditionRawValueTest extends AbstractJsonTest {
     assertThatThrownBy(builder::build)
       .isInstanceOf(IllegalStateException.class)
       .hasMessage("condition and conditionRawValue should be equivalent if both are present.");
+  }
+
+  @Test
+  void conditionKeyWithWrongLetterCaseIsRejected() {
+    String json = escrowCreateJson(CANONICAL_CONDITION).replace("\"Condition\"", "\"condition\"");
+
+    assertThatThrownBy(() -> objectMapper.readValue(json, EscrowCreate.class))
+      .isInstanceOf(JsonProcessingException.class)
+      .hasMessageContaining("it differs from the transaction field \"Condition\" only by letter case");
   }
 
   private static Condition canonicalCondition() throws DerEncodingException {
@@ -192,7 +263,9 @@ class EscrowConditionRawValueTest extends AbstractJsonTest {
   }
 
   private String conditionInJson(Object object) {
-    return objectMapper.valueToTree(object).get("Condition").asText();
+    JsonNode json = objectMapper.valueToTree(object);
+    assertThat(json.has("conditionRawValue")).isFalse();
+    return json.get("Condition").asText();
   }
 
   private static String conditionJson(String condition) {

@@ -20,6 +20,7 @@ package org.xrpl.xrpl4j.model.transactions.metadata;
  * =========================LICENSE_END==================================
  */
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -33,6 +34,7 @@ import org.xrpl.xrpl4j.model.flags.Flags;
 import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.CurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.EscrowCancel;
+import org.xrpl.xrpl4j.model.transactions.EscrowConditionNormalizer;
 import org.xrpl.xrpl4j.model.transactions.EscrowCreate;
 import org.xrpl.xrpl4j.model.transactions.Hash256;
 
@@ -122,12 +124,29 @@ public interface MetaEscrowObject extends MetaLedgerObject {
    * {@link org.xrpl.xrpl4j.model.transactions.EscrowFinish} transaction must contain a fulfillment that satisfies this
    * condition.
    *
+   * <p>If this field is empty, developers should check if {@link #conditionRawValue()} is also empty. If
+   * {@link #conditionRawValue()} is present, it means that the ledger contains a condition that a {@link Condition}
+   * cannot represent exactly.</p>
+   *
    * @return An {@link Optional} of type {@link Condition} containing the escrow condition.
    *
    * @see "https://tools.ietf.org/html/draft-thomas-crypto-conditions-04#section-8.1"
    */
-  @JsonProperty("Condition")
+  @JsonIgnore
   Optional<Condition> condition();
+
+  /**
+   * The raw, hex-encoded PREIMAGE-SHA-256 crypto-condition of the escrow, exactly as it appears in the ledger.
+   *
+   * <p>Developers should prefer setting {@link #condition()} and leaving this field empty when constructing a new
+   * {@link MetaEscrowObject}. This field is used to serialize and deserialize the {@code "Condition"} field in JSON,
+   * because xrpld accepts some conditions that a {@link Condition} cannot represent exactly, such as conditions with a
+   * DER length field that is padded with leading zeros.</p>
+   *
+   * @return An {@link Optional} {@link String} containing the hex-encoded PREIMAGE-SHA-256 condition.
+   */
+  @JsonProperty("Condition")
+  Optional<String> conditionRawValue();
 
   /**
    * The held payment can be canceled if and only if this field is present and the time it specifies has passed.
@@ -231,4 +250,23 @@ public interface MetaEscrowObject extends MetaLedgerObject {
   @JsonProperty("Sponsor")
   Optional<Address> sponsor();
 
+  /**
+   * Normalization method to try to get {@link #condition()} and {@link #conditionRawValue()} to match.
+   *
+   * <p>If only one of the fields is present, the other is populated from it, except that {@link #condition()} is left
+   * empty if a {@link Condition} cannot represent {@link #conditionRawValue()} exactly. If both fields are present,
+   * they must be equivalent.</p>
+   *
+   * @return A normalized {@link MetaEscrowObject}.
+   */
+  @Value.Check
+  default MetaEscrowObject normalizeCondition() {
+    return EscrowConditionNormalizer.normalize(
+      this,
+      condition(),
+      conditionRawValue(),
+      condition -> ImmutableMetaEscrowObject.builder().from(this).condition(condition).build(),
+      rawValue -> ImmutableMetaEscrowObject.builder().from(this).conditionRawValue(rawValue).build()
+    );
+  }
 }

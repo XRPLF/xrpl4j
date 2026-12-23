@@ -20,6 +20,7 @@ package org.xrpl.xrpl4j.model.transactions;
  * =========================LICENSE_END==================================
  */
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -130,10 +131,27 @@ public interface EscrowCreate extends Transaction {
    * Hex value representing a PREIMAGE-SHA-256 crypto-condition. The tokens can only be delivered to the recipient if
    * this condition is fulfilled.
    *
+   * <p>If this field is empty, developers should check if {@link #conditionRawValue()} is also empty. If
+   * {@link #conditionRawValue()} is present, it means that the ledger contains a condition that a {@link Condition}
+   * cannot represent exactly.</p>
+   *
    * @return An {@link Optional} of type {@link Condition} containing the escrow condition.
    */
-  @JsonProperty("Condition")
+  @JsonIgnore
   Optional<Condition> condition();
+
+  /**
+   * The raw, hex-encoded PREIMAGE-SHA-256 crypto-condition of the escrow, exactly as it appears in the ledger.
+   *
+   * <p>Developers should prefer setting {@link #condition()} and leaving this field empty when constructing a new
+   * {@link EscrowCreate}. This field is used to serialize and deserialize the {@code "Condition"} field in JSON,
+   * because xrpld accepts some conditions that a {@link Condition} cannot represent exactly, such as conditions with a
+   * DER length field that is padded with leading zeros.</p>
+   *
+   * @return An {@link Optional} {@link String} containing the hex-encoded PREIMAGE-SHA-256 condition.
+   */
+  @JsonProperty("Condition")
+  Optional<String> conditionRawValue();
 
   /**
    * Validate cancelAfter, finishAfter, and condition fields.
@@ -146,5 +164,25 @@ public interface EscrowCreate extends Transaction {
         "If both CancelAfter and FinishAfter are specified, the FinishAfter time must be before the CancelAfter time."
       );
     }
+  }
+
+  /**
+   * Normalization method to try to get {@link #condition()} and {@link #conditionRawValue()} to match.
+   *
+   * <p>If only one of the fields is present, the other is populated from it, except that {@link #condition()} is left
+   * empty if a {@link Condition} cannot represent {@link #conditionRawValue()} exactly. If both fields are present,
+   * they must be equivalent.</p>
+   *
+   * @return A normalized {@link EscrowCreate}.
+   */
+  @Value.Check
+  default EscrowCreate normalizeCondition() {
+    return EscrowConditionNormalizer.normalize(
+      this,
+      condition(),
+      conditionRawValue(),
+      condition -> EscrowCreate.builder().from(this).condition(condition).build(),
+      rawValue -> EscrowCreate.builder().from(this).conditionRawValue(rawValue).build()
+    );
   }
 }

@@ -175,14 +175,6 @@ public interface EscrowFinish extends Transaction {
    * Without this field, xrpl4j would fail to deserialize those transactions, as {@link #condition()} is typed as a
    * {@link Condition}, which tries to decode the condition from DER.</p>
    *
-   * <p>Note that a similar field does not exist on {@link EscrowCreate},
-   * {@link org.xrpl.xrpl4j.model.ledger.EscrowObject}, or
-   * {@link org.xrpl.xrpl4j.model.transactions.metadata.MetaEscrowObject} because {@link EscrowCreate}s with malformed
-   * conditions will never be included in a ledger by the XRPL. Because of this fact, an
-   * {@link org.xrpl.xrpl4j.model.ledger.EscrowObject} and
-   * {@link org.xrpl.xrpl4j.model.transactions.metadata.MetaEscrowObject} will also never contain a malformed crypto
-   * condition.</p>
-   *
    * @return An {@link Optional} {@link String} containing the hex-encoded PREIMAGE-SHA-256 condition.
    */
   @JsonProperty("Condition")
@@ -254,81 +246,21 @@ public interface EscrowFinish extends Transaction {
   /**
    * Normalization method to try to get {@link #condition()} and {@link #conditionRawValue()} to match.
    *
-   * <p>If neither field is present, there is nothing to do.</p>
-   * <p>If both fields are present, there is nothing to do, but we will check that {@link #condition()}'s
-   * underlying value equals {@link #conditionRawValue()}.</p>
-   * <p>If {@link #condition()} is present but {@link #conditionRawValue()} is empty, we set
-   * {@link #conditionRawValue()} to the underlying value of {@link #condition()}.</p>
-   * <p>If {@link #condition()} is empty and {@link #conditionRawValue()} is present, we will set
-   * {@link #condition()} to the {@link Condition} representing the raw condition value, or leave {@link #condition()}
-   * empty if {@link #conditionRawValue()} is a malformed {@link Condition}.</p>
+   * <p>If only one of the fields is present, the other is populated from it, except that {@link #condition()} is left
+   * empty if a {@link Condition} cannot represent {@link #conditionRawValue()} exactly. If both fields are present,
+   * they must be equivalent.</p>
    *
    * @return A normalized {@link EscrowFinish}.
    */
   @Value.Check
   default EscrowFinish normalizeCondition() {
-    try {
-      if (!condition().isPresent() && !conditionRawValue().isPresent()) {
-        // If both are empty, nothing to do.
-        return this;
-      } else if (condition().isPresent() && conditionRawValue().isPresent()) {
-        // Both will be present if:
-        //   1. A developer set them both manually (in the builder)
-        //   2. This method has already been called.
-
-        // We should check that the condition()'s value matches the raw value.
-        Preconditions.checkState(
-          Arrays.equals(CryptoConditionWriter.writeCondition(condition().get()),
-            BaseEncoding.base16().decode(conditionRawValue().get())),
-          "condition and conditionRawValue should be equivalent if both are present."
-        );
-        return this;
-      } else if (condition().isPresent() && !conditionRawValue().isPresent()) {
-        // This can only happen if the developer only set condition() because condition() will never be set
-        // after deserializing from JSON. In this case, we need to set conditionRawValue to match setFlag.
-        return EscrowFinish.builder().from(this)
-          .conditionRawValue(BaseEncoding.base16().encode(CryptoConditionWriter.writeCondition(condition().get())))
-          .build();
-      } else { // condition is empty and conditionRawValue is present
-        // This can happen if:
-        //  1. A developer sets conditionRawValue manually in the builder
-        //  2. JSON has Condition and Jackson sets conditionRawValue
-
-        // In this case, we should try to read conditionRawValue to a Condition. If that fails, condition()
-        // will remain empty, otherwise we will set condition().
-        try {
-          byte[] conditionRawValueBytes = BaseEncoding.base16()
-            .decode(conditionRawValue().get().toUpperCase(Locale.US));
-          Condition condition = CryptoConditionReader.readCondition(conditionRawValueBytes);
-
-          // CryptoConditionReader.readCondition can succeed if the first part of the condition raw value
-          // is a valid condition, but the raw value has extra bytes afterward. Here, we check that the parsed
-          // condition is equivalent to the raw value when re-written.
-          if (!Arrays.equals(CryptoConditionWriter.writeCondition(condition), conditionRawValueBytes)) {
-            logger.warn("EscrowFinish Condition was malformed: mismatch between raw value and parsed condition. " +
-              "conditionRawValue() will contain the condition value, but condition() will be empty.");
-            return this;
-          }
-
-          return EscrowFinish.builder().from(this)
-            .condition(condition)
-            .build();
-        } catch (DerEncodingException | IllegalArgumentException e) {
-          logger.warn(
-            "EscrowFinish Condition was malformed. conditionRawValue() will contain the condition value, but " +
-              "condition() will be empty: {}",
-            e.getMessage(),
-            e
-          );
-          return this;
-        }
-      }
-
-    } catch (DerEncodingException e) {
-      // This should never happen. CryptoconditionWriter.writeCondition errantly declares that it can throw
-      // a DerEncodingException, but nowhere in its implementation does it throw.
-      throw new RuntimeException(e);
-    }
+    return EscrowConditionNormalizer.normalize(
+      this,
+      condition(),
+      conditionRawValue(),
+      condition -> EscrowFinish.builder().from(this).condition(condition).build(),
+      rawValue -> EscrowFinish.builder().from(this).conditionRawValue(rawValue).build()
+    );
   }
 
   /**

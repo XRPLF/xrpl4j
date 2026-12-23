@@ -21,7 +21,10 @@ package org.xrpl.xrpl4j.model.transactions;
  */
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 
+import com.google.common.base.Strings;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -39,6 +42,30 @@ public class MpTokenMetadataTest {
 
     metadata = MpTokenMetadata.of("48656C6C6F20576F726C64");
     assertThat(metadata.toString()).isEqualTo("48656C6C6F20576F726C64");
+  }
+
+  @Test
+  void testMpTokenMetadataLength() {
+    assertThatThrownBy(() -> MpTokenMetadata.of(Strings.repeat("AB", 1025)))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("MpTokenMetadata must be <= 1024 bytes or <= 2048 hex characters.");
+
+    assertDoesNotThrow(() -> MpTokenMetadata.of(Strings.repeat("AB", 1024)));
+
+    assertDoesNotThrow(() -> MpTokenMetadata.of(""));
+  }
+
+  @Test
+  void testMpTokenMetadataHexEncoding() {
+    assertThatThrownBy(() -> MpTokenMetadata.of("A"))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("MpTokenMetadata must be encoded in hexadecimal.");
+
+    assertThatThrownBy(() -> MpTokenMetadata.of("ZZ"))
+      .isInstanceOf(IllegalArgumentException.class)
+      .hasMessage("MpTokenMetadata must be encoded in hexadecimal.");
+
+    assertDoesNotThrow(() -> MpTokenMetadata.of("AABB"));
   }
 }
 

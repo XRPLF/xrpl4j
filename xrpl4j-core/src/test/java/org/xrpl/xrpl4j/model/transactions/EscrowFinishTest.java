@@ -40,6 +40,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.xrpl.xrpl4j.model.transactions.ImmutableEscrowFinish.Builder;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -252,6 +253,41 @@ public class EscrowFinishTest {
 
     assertThat(actual.fulfillment()).isNotEmpty().get().isEqualTo(fulfillment);
     assertThat(actual.fulfillmentRawValue()).isNotEmpty().get().isEqualTo(GOOD_FULFILLMENT_STR);
+  }
+
+  @Test
+  void normalizeWithFulfillmentAndLowerCaseRawValueMatching() {
+    String lowerCaseFulfillment = GOOD_FULFILLMENT_STR.toLowerCase(Locale.US);
+
+    EscrowFinish actual = EscrowFinish.builder()
+      .fee(XrpCurrencyAmount.ofDrops(1))
+      .account(Address.of("rvYAfWj5gh67oV6fW32ZzP3Aw4Eubs59Ba"))
+      .sequence(UnsignedInteger.ONE)
+      .owner(Address.of("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH"))
+      .offerSequence(UnsignedInteger.ZERO)
+      .fulfillment(fulfillment)
+      .fulfillmentRawValue(lowerCaseFulfillment)
+      .build();
+
+    assertThat(actual.fulfillment().get()).isEqualTo(fulfillment);
+    assertThat(actual.fulfillmentRawValue()).contains(lowerCaseFulfillment);
+  }
+
+  @Test
+  void normalizeWithNoFulfillmentAndLowerCaseRawValue() {
+    String lowerCaseFulfillment = GOOD_FULFILLMENT_STR.toLowerCase(Locale.US);
+
+    EscrowFinish actual = EscrowFinish.builder()
+      .fee(XrpCurrencyAmount.ofDrops(1))
+      .account(Address.of("rvYAfWj5gh67oV6fW32ZzP3Aw4Eubs59Ba"))
+      .sequence(UnsignedInteger.ONE)
+      .owner(Address.of("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH"))
+      .offerSequence(UnsignedInteger.ZERO)
+      .fulfillmentRawValue(lowerCaseFulfillment)
+      .build();
+
+    assertThat(actual.fulfillment().get()).isEqualTo(fulfillment);
+    assertThat(actual.fulfillmentRawValue()).contains(lowerCaseFulfillment);
   }
 
   @Test

@@ -20,6 +20,8 @@ package org.xrpl.xrpl4j.model.transactions;
  * =========================LICENSE_END==================================
  */
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -130,10 +132,44 @@ public interface EscrowCreate extends Transaction {
    * Hex value representing a PREIMAGE-SHA-256 crypto-condition. The tokens can only be delivered to the recipient if
    * this condition is fulfilled.
    *
+   * <p>If this field is empty, developers should check if {@link #conditionRawValue()} is also empty. If
+   * {@link #conditionRawValue()} is present, it means that the ledger contains a condition that a {@link Condition}
+   * cannot represent exactly.</p>
+   *
    * @return An {@link Optional} of type {@link Condition} containing the escrow condition.
    */
-  @JsonProperty("Condition")
+  @JsonIgnore
   Optional<Condition> condition();
+
+  /**
+   * The raw, hex-encoded crypto-condition of the escrow, exactly as it appears in the ledger. This field is only
+   * present if a {@link Condition} cannot represent that value exactly, in which case {@link #condition()} is empty.
+   *
+   * <p>xrpld accepts some conditions that a {@link Condition} cannot represent exactly, such as conditions with a DER
+   * length field that is padded with leading zeros. Developers should set {@link #condition()} and leave this field
+   * empty when constructing a new {@link EscrowCreate}. If this field is set to a value that a {@link Condition} can
+   * represent, the value is moved to {@link #condition()}. Use {@link #conditionHex()} to read the hex-encoded
+   * condition in either case.</p>
+   *
+   * <p>The {@code "Condition"} JSON field is read into this field through a {@link JsonAlias}, and is written from
+   * {@link #conditionHex()}.</p>
+   *
+   * @return An {@link Optional} {@link String} containing the hex-encoded condition.
+   */
+  @JsonProperty(value = "conditionRawValue", access = JsonProperty.Access.WRITE_ONLY)
+  @JsonAlias("Condition")
+  Optional<String> conditionRawValue();
+
+  /**
+   * The hex-encoded value of the {@code "Condition"} field, taken from whichever of {@link #condition()} and
+   * {@link #conditionRawValue()} is present.
+   *
+   * @return An {@link Optional} {@link String} that is empty only if the escrow has no condition.
+   */
+  @JsonProperty("Condition")
+  default Optional<String> conditionHex() {
+    return EscrowConditionNormalizer.toHex(condition(), conditionRawValue());
+  }
 
   /**
    * Validate cancelAfter, finishAfter, and condition fields.
@@ -146,5 +182,27 @@ public interface EscrowCreate extends Transaction {
         "If both CancelAfter and FinishAfter are specified, the FinishAfter time must be before the CancelAfter time."
       );
     }
+  }
+
+  /**
+   * Normalization method to ensure that at most one of {@link #condition()} and {@link #conditionRawValue()} is
+   * present.
+   *
+   * <p>Storing only one of them means that clearing or replacing {@link #condition()} on a copy of this object cannot
+   * leave a stale raw value behind. If both fields are set, they must be equivalent.</p>
+   *
+   * @return A normalized {@link EscrowCreate}.
+   */
+  @Value.Check
+  default EscrowCreate normalizeCondition() {
+    return EscrowConditionNormalizer.normalizeToOne(
+      this,
+      condition(),
+      conditionRawValue(),
+      condition -> EscrowCreate.builder().from(this)
+        .condition(condition)
+        .conditionRawValue(Optional.empty())
+        .build()
+    );
   }
 }

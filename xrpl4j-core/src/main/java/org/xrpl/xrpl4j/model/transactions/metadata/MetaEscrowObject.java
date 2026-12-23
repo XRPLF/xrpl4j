@@ -20,6 +20,8 @@ package org.xrpl.xrpl4j.model.transactions.metadata;
  * =========================LICENSE_END==================================
  */
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -33,6 +35,7 @@ import org.xrpl.xrpl4j.model.flags.Flags;
 import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.CurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.EscrowCancel;
+import org.xrpl.xrpl4j.model.transactions.EscrowConditionNormalizer;
 import org.xrpl.xrpl4j.model.transactions.EscrowCreate;
 import org.xrpl.xrpl4j.model.transactions.Hash256;
 
@@ -122,12 +125,46 @@ public interface MetaEscrowObject extends MetaLedgerObject {
    * {@link org.xrpl.xrpl4j.model.transactions.EscrowFinish} transaction must contain a fulfillment that satisfies this
    * condition.
    *
+   * <p>If this field is empty, developers should check if {@link #conditionRawValue()} is also empty. If
+   * {@link #conditionRawValue()} is present, it means that the ledger contains a condition that a {@link Condition}
+   * cannot represent exactly.</p>
+   *
    * @return An {@link Optional} of type {@link Condition} containing the escrow condition.
    *
    * @see "https://tools.ietf.org/html/draft-thomas-crypto-conditions-04#section-8.1"
    */
-  @JsonProperty("Condition")
+  @JsonIgnore
   Optional<Condition> condition();
+
+  /**
+   * The raw, hex-encoded crypto-condition of the escrow, exactly as it appears in the ledger. This field is only
+   * present if a {@link Condition} cannot represent that value exactly, in which case {@link #condition()} is empty.
+   *
+   * <p>xrpld accepts some conditions that a {@link Condition} cannot represent exactly, such as conditions with a DER
+   * length field that is padded with leading zeros. Developers should set {@link #condition()} and leave this field
+   * empty when constructing a new {@link MetaEscrowObject}. If this field is set to a value that a {@link Condition}
+   * can represent, the value is moved to {@link #condition()}. Use {@link #conditionHex()} to read the hex-encoded
+   * condition in either case.</p>
+   *
+   * <p>The {@code "Condition"} JSON field is read into this field through a {@link JsonAlias}, and is written from
+   * {@link #conditionHex()}.</p>
+   *
+   * @return An {@link Optional} {@link String} containing the hex-encoded condition.
+   */
+  @JsonProperty(value = "conditionRawValue", access = JsonProperty.Access.WRITE_ONLY)
+  @JsonAlias("Condition")
+  Optional<String> conditionRawValue();
+
+  /**
+   * The hex-encoded value of the {@code "Condition"} field, taken from whichever of {@link #condition()} and
+   * {@link #conditionRawValue()} is present.
+   *
+   * @return An {@link Optional} {@link String} that is empty only if the escrow has no condition.
+   */
+  @JsonProperty("Condition")
+  default Optional<String> conditionHex() {
+    return EscrowConditionNormalizer.toHex(condition(), conditionRawValue());
+  }
 
   /**
    * The held payment can be canceled if and only if this field is present and the time it specifies has passed.
@@ -231,4 +268,25 @@ public interface MetaEscrowObject extends MetaLedgerObject {
   @JsonProperty("Sponsor")
   Optional<Address> sponsor();
 
+  /**
+   * Normalization method to ensure that at most one of {@link #condition()} and {@link #conditionRawValue()} is
+   * present.
+   *
+   * <p>Storing only one of them means that clearing or replacing {@link #condition()} on a copy of this object cannot
+   * leave a stale raw value behind. If both fields are set, they must be equivalent.</p>
+   *
+   * @return A normalized {@link MetaEscrowObject}.
+   */
+  @Value.Check
+  default MetaEscrowObject normalizeCondition() {
+    return EscrowConditionNormalizer.normalizeToOne(
+      this,
+      condition(),
+      conditionRawValue(),
+      condition -> ImmutableMetaEscrowObject.builder().from(this)
+        .condition(condition)
+        .conditionRawValue(Optional.empty())
+        .build()
+    );
+  }
 }

@@ -7,7 +7,7 @@ xrpl4j.
 
 Version 8.0.0 introduces the following breaking changes:
 
-1. **`MpTokenMetadata` is validated like the other metadata wrappers** and compares its value without regard to case.
+1. **`MpTokenMetadata` is validated like the other metadata wrappers**, and values that differ only in case are now equal.
 
 ## Breaking Changes
 

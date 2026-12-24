@@ -904,11 +904,16 @@ public class Wrappers {
   @JsonSerialize(as = MpTokenMetadata.class, using = MpTokenMetadataSerializer.class)
   @JsonDeserialize(as = MpTokenMetadata.class, using = MpTokenMetadataDeserializer.class)
   @Beta
-  abstract static class _MpTokenMetadata extends Wrapper<String> implements Serializable {
+  abstract static class _MpTokenMetadata extends Metadata {
 
     @Override
-    public String toString() {
-      return this.value();
+    protected UnsignedInteger maxBytes() {
+      return UnsignedInteger.valueOf(1024);
+    }
+
+    @Override
+    protected boolean allowsEmpty() {
+      return true;
     }
 
   }
@@ -928,14 +933,24 @@ public class Wrappers {
     protected abstract UnsignedInteger maxBytes();
 
     /**
-     * Validates that the value is not empty and does not exceed the maximum byte length.
+     * Whether an empty value is allowed.
+     *
+     * @return {@code true} if an empty value is allowed; {@code false} by default.
+     */
+    protected boolean allowsEmpty() {
+      return false;
+    }
+
+    /**
+     * Validates that the value is not empty, unless {@link #allowsEmpty()}, and does not exceed the maximum byte
+     * length.
      */
     @Value.Check
     public void validateLength() {
       String typeName = getClass().getSimpleName();
       final int maxHexLength = maxBytes().times(UnsignedInteger.valueOf(2)).intValue();
 
-      Preconditions.checkArgument(!this.value().isEmpty(), "%s must not be empty.", typeName);
+      Preconditions.checkArgument(allowsEmpty() || !this.value().isEmpty(), "%s must not be empty.", typeName);
       Preconditions.checkArgument(
         this.value().length() <= maxHexLength,
         "%s must be <= %s bytes or <= %s hex characters.", typeName, maxBytes(), maxHexLength);

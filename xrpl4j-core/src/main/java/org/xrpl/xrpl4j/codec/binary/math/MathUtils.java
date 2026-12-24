@@ -20,16 +20,23 @@ package org.xrpl.xrpl4j.codec.binary.math;
  * =========================LICENSE_END==================================
  */
 
+import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
+import com.google.common.primitives.UnsignedLong;
+import org.xrpl.xrpl4j.model.immutables.FluentCompareTo;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.RoundingMode;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
  * Utility functions for XRPL-related math operations.
  */
 public class MathUtils {
+
+  private static final BigInteger MAX_UNSIGNED_LONG = UnsignedLong.MAX_VALUE.bigIntegerValue();
 
   /**
    * Get the exponent value for {@code value}.
@@ -69,6 +76,92 @@ public class MathUtils {
       throw new IllegalArgumentException(numberToPad + " has more than " + expectedDigits + " digits");
     }
     return new BigInteger(Strings.padEnd(unscaled, expectedDigits, '0'));
+  }
+
+  /**
+   * Convert a {@link BigInteger} into an {@link UnsignedLong} without overflowing. If the input overflows, return
+   * {@link UnsignedLong#MAX_VALUE} instead.
+   *
+   * @param value A {@link BigInteger} to convert.
+   *
+   * @return An equivalent {@code value} as an {@link UnsignedLong}, or {@link UnsignedLong#MAX_VALUE} if the input
+   *   would overflow during conversion.
+   */
+  public static UnsignedLong toUnsignedLongSafe(final BigInteger value) {
+    Objects.requireNonNull(value);
+    return UnsignedLong.valueOf(min(value, MAX_UNSIGNED_LONG));
+  }
+
+  /**
+   * Pick the smaller of the two supplied inputs.
+   *
+   * @param input1      A {@link BigInteger} to potentially choose as the min (i.e., smallest) value.
+   * @param otherInputs A potentially empty array of {@link BigInteger}'s to compare and potentially choose from.
+   *
+   * @return The smallest value of any supplied inputs, or {@code input1} if that is the only supplied input.
+   */
+  public static BigInteger min(final BigInteger input1, final BigInteger... otherInputs) {
+    Objects.requireNonNull(input1);
+    Objects.requireNonNull(otherInputs);
+
+    return Arrays.stream(otherInputs).min(BigInteger::compareTo).orElse(input1).min(input1);
+  }
+
+  /**
+   * Pick the larger of the two supplied inputs.
+   *
+   * @param input1      A {@link BigInteger} to potentially choose as the max (i.e., largest) value.
+   * @param otherInputs A potentially empty array of {@link BigInteger}'s to compare and potentially choose from.
+   *
+   * @return The largest value of any supplied inputs, or {@code input1} if that is the only supplied input.
+   */
+  public static BigInteger max(final BigInteger input1, final BigInteger... otherInputs) {
+    Objects.requireNonNull(input1);
+    Objects.requireNonNull(otherInputs);
+
+    return Arrays.stream(otherInputs).max(BigInteger::compareTo).orElse(input1).max(input1);
+  }
+
+  /**
+   * Divides two {@link BigDecimal} numbers and then converts the result into a rounded {@link BigInteger}.
+   *
+   * @param numerator   A {@link BigInteger} numerator for purposes of division.
+   * @param denominator A {@link BigInteger} denominator for purposes of division.
+   *
+   * @return A {@link BigInteger} result.
+   */
+  public static BigInteger divideToBigInteger(final BigDecimal numerator, final BigDecimal denominator) {
+    Objects.requireNonNull(numerator);
+    Objects.requireNonNull(denominator);
+    Preconditions.checkArgument(FluentCompareTo.is(denominator).greaterThan(BigDecimal.ZERO));
+    return numerator.divide(denominator, 0, RoundingMode.HALF_UP).toBigIntegerExact();
+  }
+
+  /**
+   * Divides two {@link BigInteger} numbers and then converts the result into a rounded {@link BigInteger}.
+   *
+   * @param numerator   A {@link BigInteger} numerator for purposes of division.
+   * @param denominator A {@link BigInteger} denominator for purposes of division.
+   *
+   * @return A {@link BigInteger} result.
+   */
+  public static BigInteger divideToBigInteger(final BigInteger numerator, final BigInteger denominator) {
+    return divideToBigInteger(new BigDecimal(numerator), new BigDecimal(denominator));
+  }
+
+  /**
+   * Multiply input1 {@link BigInteger} by input1 {@link BigDecimal} and then return the result as input1 rounded
+   * {@link BigInteger}.
+   *
+   * @param input1 The first {@link BigInteger}.
+   * @param input2 The second {@link BigInteger}.
+   *
+   * @return The multiplied amount.
+   */
+  public static BigInteger multiplyToBigInteger(final BigInteger input1, final BigDecimal input2) {
+    Objects.requireNonNull(input1);
+    Objects.requireNonNull(input2);
+    return new BigDecimal(input1).multiply(input2).setScale(0, RoundingMode.HALF_UP).toBigIntegerExact();
   }
 
 }

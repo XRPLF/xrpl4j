@@ -84,8 +84,8 @@ class MathUtilsTest {
   void testMin() {
     // Null checks
     assertThrows(NullPointerException.class, () -> MathUtils.min(null));
-    assertThrows(NullPointerException.class, () -> MathUtils.max(BigInteger.ZERO, (BigInteger[]) null));
-    assertThrows(NullPointerException.class, () -> MathUtils.max(BigInteger.ZERO, (BigInteger) null));
+    assertThrows(NullPointerException.class, () -> MathUtils.min(BigInteger.ZERO, (BigInteger[]) null));
+    assertThrows(NullPointerException.class, () -> MathUtils.min(BigInteger.ZERO, (BigInteger) null));
 
     assertThat(MathUtils.min(BigInteger.valueOf(-1), BigInteger.ZERO)).isEqualTo(BigInteger.valueOf(-1));
     assertThat(MathUtils.min(BigInteger.ZERO, BigInteger.ZERO)).isEqualTo(BigInteger.ZERO);

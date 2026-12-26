@@ -24,6 +24,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.common.base.Preconditions;
+import com.google.common.primitives.UnsignedInteger;
 import com.google.common.primitives.UnsignedLong;
 import org.immutables.value.Value;
 import org.xrpl.xrpl4j.model.flags.NfTokenMintFlags;
@@ -96,6 +97,37 @@ public interface NfTokenMint extends Transaction {
    */
   @JsonProperty("URI")
   Optional<NfTokenUri> uri();
+
+  /**
+   * The amount expected for the token, which creates an offer to sell the newly minted token in the same
+   * transaction. The amount must be non-zero, except where it is XRP. Zero XRP means the token is given away, either
+   * to anyone at all or to the account identified by {@link #destination()}.
+   *
+   * <p>xrpld rejects this transaction if {@link #destination()} or {@link #expiration()} is present without this
+   * field. That rule is not validated here.</p>
+   *
+   * @return An optionally-present {@link CurrencyAmount} denoting the amount of the sell offer.
+   */
+  @JsonProperty("Amount")
+  Optional<CurrencyAmount> amount();
+
+  /**
+   * If present, indicates that the sell offer created by this transaction may only be accepted by the specified
+   * account. Only valid if {@link #amount()} is present.
+   *
+   * @return An optionally-present {@link Address} denoting the only account that may accept the sell offer.
+   */
+  @JsonProperty("Destination")
+  Optional<Address> destination();
+
+  /**
+   * The time after which the sell offer created by this transaction is no longer valid, in seconds since the Ripple
+   * Epoch. Only valid if {@link #amount()} is present.
+   *
+   * @return An optionally-present {@link UnsignedInteger} denoting the expiration time of the sell offer.
+   */
+  @JsonProperty("Expiration")
+  Optional<UnsignedInteger> expiration();
 
   /**
    * Set of {@link NfTokenMintFlags}s for this {@link NfTokenMint}.

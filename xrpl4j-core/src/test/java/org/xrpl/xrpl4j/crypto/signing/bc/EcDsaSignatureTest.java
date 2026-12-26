@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.xrpl.xrpl4j.codec.addresses.UnsignedByteArray;
+import org.xrpl.xrpl4j.crypto.keys.bc.BcKeyUtils;
 
 import java.io.IOException;
 import java.math.BigInteger;
@@ -268,5 +269,86 @@ class EcDsaSignatureTest {
         .build()
     );
     assertThat(illegalArgumentException.getMessage()).isEqualTo("s cannot be negative.");
+  }
+
+  @Test
+  void canonicalizeLowersHighS() {
+    final BigInteger order = BcKeyUtils.PARAMS.getN();
+    EcDsaSignature canonical = EcDsaSignature.canonicalize(BigInteger.ONE, order.subtract(BigInteger.ONE));
+
+    assertThat(canonical.r()).isEqualTo(BigInteger.ONE);
+    assertThat(canonical.s()).isEqualTo(BigInteger.ONE);
+    assertThat(canonical.der().hexValue()).isEqualTo("3006020101020101");
+  }
+
+  @Test
+  void canonicalizeKeepsLowS() {
+    EcDsaSignature canonical = EcDsaSignature.canonicalize(BigInteger.ONE, BigInteger.ONE);
+
+    assertThat(canonical).isEqualTo(signature);
+  }
+
+  @Test
+  void canonicalizeAtHalfTheGroupOrder() {
+    final BigInteger order = BcKeyUtils.PARAMS.getN();
+    final BigInteger lowerHalfMax = order.shiftRight(1);
+
+    assertThat(EcDsaSignature.canonicalize(BigInteger.ONE, lowerHalfMax).s()).isEqualTo(lowerHalfMax);
+    assertThat(EcDsaSignature.canonicalize(BigInteger.ONE, lowerHalfMax.add(BigInteger.ONE)).s())
+      .isEqualTo(lowerHalfMax);
+  }
+
+  @Test
+  void canonicalizeWithR0Throws() {
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.canonicalize(BigInteger.ZERO, BigInteger.ONE)
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("r cannot be 0.");
+  }
+
+  @Test
+  void canonicalizeWithS0Throws() {
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.canonicalize(BigInteger.ONE, BigInteger.ZERO)
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("s cannot be 0.");
+  }
+
+  @Test
+  void canonicalizeWithSNegativeThrows() {
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.canonicalize(BigInteger.ONE, BigInteger.ONE.negate())
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("s cannot be negative.");
+  }
+
+  @Test
+  void canonicalizeWithOutOfRangeRThrows() {
+    final BigInteger order = BcKeyUtils.PARAMS.getN();
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.canonicalize(order, BigInteger.ONE)
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("r or s greater than modulus");
+  }
+
+  @ParameterizedTest
+  @CsvSource(value = {"0", "1"})
+  void canonicalizeWithOutOfRangeSThrows(int aboveOrder) {
+    final BigInteger order = BcKeyUtils.PARAMS.getN();
+    IllegalArgumentException illegalArgumentException = assertThrows(
+      IllegalArgumentException.class,
+      () -> EcDsaSignature.canonicalize(BigInteger.ONE, order.add(BigInteger.valueOf(aboveOrder)))
+    );
+    assertThat(illegalArgumentException.getMessage()).isEqualTo("r or s greater than modulus");
+  }
+
+  @Test
+  void canonicalizeWithNullThrows() {
+    assertThrows(NullPointerException.class, () -> EcDsaSignature.canonicalize(null, BigInteger.ONE));
+    assertThrows(NullPointerException.class, () -> EcDsaSignature.canonicalize(BigInteger.ONE, null));
   }
 }

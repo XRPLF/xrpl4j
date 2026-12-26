@@ -105,6 +105,35 @@ public interface EcDsaSignature {
   }
 
   /**
+   * Create an {@link EcDsaSignature} from {@code r} and {@code s}, replacing {@code s} with {@code n - s} when
+   * {@code s} is in the upper half of the secp256k1 group order {@code n}, and otherwise using {@code s} unchanged.
+   *
+   * <p>Use this for a valid signature whose {@code s} may be in the upper half, for example one from an external
+   * signer. Every other rule of {@link #isStrictlyCanonical()} still applies.</p>
+   *
+   * @param r The r component of the signature.
+   * @param s The s component of the signature.
+   *
+   * @return An {@link EcDsaSignature} whose {@code s} is in the lower half of the group order; never {@code null}.
+   *
+   * @throws IllegalArgumentException if {@code r} or {@code s} is zero, negative, or not below the group order.
+   */
+  @SuppressWarnings("ParameterName")
+  static EcDsaSignature canonicalize(final BigInteger r, final BigInteger s) {
+    Objects.requireNonNull(r);
+    Objects.requireNonNull(s);
+
+    final BigInteger order = BcKeyUtils.PARAMS.getN();
+    final BigInteger otherS = order.subtract(s);
+    final BigInteger lowS = s.compareTo(order) < 0 && s.compareTo(otherS) > 0 ? otherS : s;
+
+    return EcDsaSignature.builder()
+      .r(r)
+      .s(lowS)
+      .build();
+  }
+
+  /**
    * The r component of this {@link EcDsaSignature}.
    *
    * @return A {@link BigInteger} denoting the r component of this signature.

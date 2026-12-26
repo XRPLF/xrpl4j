@@ -138,16 +138,9 @@ public class BcSignatureService extends AbstractSignatureService<PrivateKey> imp
     ecdsaSigner.init(true, ecPrivateKeyParams);
     final BigInteger[] signatures = ecdsaSigner.generateSignature(messageHash.toByteArray());
     final BigInteger r = signatures[0];
-    BigInteger s = signatures[1];
-    final BigInteger otherS = BcKeyUtils.PARAMS.getN().subtract(s);
-    if (s.compareTo(otherS) > 0) {
-      s = otherS;
-    }
+    final BigInteger s = signatures[1];
 
-    final EcDsaSignature sig = EcDsaSignature.builder()
-      .r(r)
-      .s(s)
-      .build();
+    final EcDsaSignature sig = EcDsaSignature.canonicalize(r, s);
 
     UnsignedByteArray sigBytes = sig.der();
     return Signature.builder()

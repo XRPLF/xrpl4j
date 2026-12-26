@@ -41,6 +41,7 @@ import org.xrpl.xrpl4j.model.flags.AmmDepositFlags;
 import org.xrpl.xrpl4j.model.flags.AmmWithdrawFlags;
 import org.xrpl.xrpl4j.model.flags.MpTokenIssuanceCreateFlags;
 import org.xrpl.xrpl4j.model.flags.MpTokenIssuanceSetFlags;
+import org.xrpl.xrpl4j.model.flags.NfTokenMintFlags;
 import org.xrpl.xrpl4j.model.flags.OfferCreateFlags;
 import org.xrpl.xrpl4j.model.flags.PaymentChannelClaimFlags;
 import org.xrpl.xrpl4j.model.flags.PaymentFlags;
@@ -88,6 +89,8 @@ import org.xrpl.xrpl4j.model.transactions.ImmutableDidSet;
 import org.xrpl.xrpl4j.model.transactions.ImmutableOracleDelete;
 import org.xrpl.xrpl4j.model.transactions.ImmutablePayment;
 import org.xrpl.xrpl4j.model.transactions.IssuedCurrencyAmount;
+import org.xrpl.xrpl4j.model.transactions.Memo;
+import org.xrpl.xrpl4j.model.transactions.MemoWrapper;
 import org.xrpl.xrpl4j.model.transactions.MpTokenAuthorize;
 import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceCreate;
 import org.xrpl.xrpl4j.model.transactions.MpTokenIssuanceDestroy;
@@ -97,6 +100,8 @@ import org.xrpl.xrpl4j.model.transactions.MpTokenMetadata;
 import org.xrpl.xrpl4j.model.transactions.MpTokenNumericAmount;
 import org.xrpl.xrpl4j.model.transactions.MptCurrencyAmount;
 import org.xrpl.xrpl4j.model.transactions.NetworkId;
+import org.xrpl.xrpl4j.model.transactions.NfTokenMint;
+import org.xrpl.xrpl4j.model.transactions.NfTokenUri;
 import org.xrpl.xrpl4j.model.transactions.OfferCancel;
 import org.xrpl.xrpl4j.model.transactions.OfferCreate;
 import org.xrpl.xrpl4j.model.transactions.OracleDelete;
@@ -2289,6 +2294,48 @@ public class BinarySerializationTests {
       "37CA30F0A6";
 
     assertSerializesAndDeserializes(mpTokenIssuanceDestroy, expectedBinary);
+  }
+
+  @Test
+  void serializeNfTokenMintWithAmountDestinationAndExpiration() throws JsonProcessingException {
+    NfTokenMint nfTokenMint = NfTokenMint.builder()
+      .account(Address.of("rKqqb5QZXVAL3VqXJL6obfRGeHou1DtyBV"))
+      .fee(XrpCurrencyAmount.ofDrops(20))
+      .sequence(UnsignedInteger.ZERO)
+      .ticketSequence(UnsignedInteger.valueOf(89054569))
+      .sourceTag(UnsignedInteger.valueOf(101102979))
+      .flags(NfTokenMintFlags.of(24))
+      .tokenTaxon(UnsignedLong.ZERO)
+      .issuer(Address.of("rKcJ5vzi8gApBPZ6FWb9DHdgRYH4n7AvfW"))
+      .transferFee(TransferFee.of(UnsignedInteger.valueOf(11000)))
+      .uri(NfTokenUri.of("697066733A2F2F626166796265696434786C757165646373753669686736777870366566643779676634366C7A" +
+        "34723666737A74376B356379346A726C7A347A79712F313737302E6A736F6E"))
+      .amount(XrpCurrencyAmount.ofDrops(0))
+      .destination(Address.of("rLUHZDHsdxixwguXSGAceaUUuo6gieHmeg"))
+      .expiration(UnsignedInteger.valueOf(853442219))
+      .addMemos(MemoWrapper.builder()
+        .memo(Memo.builder()
+          .memoData("546865204E6577204475646573204E4654204D696E74206279207872702E63616665")
+          .build())
+        .build())
+      .signingPublicKey(
+        PublicKey.fromBase16EncodedPublicKey("ED528E565B848192FD67B2D7878EE893798E027DF6ADD289D3FECFB2CC64748E95")
+      )
+      .transactionSignature(
+        Signature.fromBase16("37DB538901753574F2D7F4844258AABC7A6ED57AF5F8E841EB992E21A898BD2E" +
+          "77092539743656F959664DC5EBF77138AA5F312A43E24CC3E914E92BD7B28306")
+      )
+      .build();
+
+    String expectedBinary = "120019142AF82200000018230606B58324000000002A32DE7EAB2029054EDD69202A0000000061400000" +
+      "00000000006840000000000000147321ED528E565B848192FD67B2D7878EE893798E027DF6ADD289D3FECFB2CC64748E9574403" +
+      "7DB538901753574F2D7F4844258AABC7A6ED57AF5F8E841EB992E21A898BD2E77092539743656F959664DC5EBF77138AA5F312A4" +
+      "3E24CC3E914E92BD7B28306754C697066733A2F2F626166796265696434786C757165646373753669686736777870366566643779" +
+      "676634366C7A34723666737A74376B356379346A726C7A347A79712F313737302E6A736F6E8114CEAECC5B87EA043BD98E1B4FE8" +
+      "663AC59D5C35188314D28CC902F4938B9FB2084583BD15ED8B46302EDA8414CC1F9DFD10452C77C74E1F8F1266DF1EF4F42291F9" +
+      "EA7D22546865204E6577204475646573204E4654204D696E74206279207872702E63616665E1F1";
+
+    assertSerializesAndDeserializes(nfTokenMint, expectedBinary);
   }
 
   @Test

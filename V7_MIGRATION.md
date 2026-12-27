@@ -1374,6 +1374,8 @@ if (createdNode.newFields() instanceof MetaUnknownObject) {
 if (createdNode.newFields() instanceof MetaDirectoryNodeObject) {
   MetaDirectoryNodeObject directory = (MetaDirectoryNodeObject) createdNode.newFields();
   Optional<Address> owner = directory.owner();
+} else if (createdNode.newFields() instanceof MetaUnknownObject) {
+  // Another type that xrpl4j does not model
 }
 ```
 

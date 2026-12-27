@@ -859,12 +859,12 @@ class TransactionMetadataTest {
   }
 
   /**
-   * {@code DirectoryNode} is a declared {@link MetaLedgerEntryType}, but no dedicated {@link MetaLedgerObject}
+   * {@code FeeSettings} is a declared {@link MetaLedgerEntryType}, but no dedicated {@link MetaLedgerObject}
    * model exists for it, so its fields deserialize into a {@link MetaUnknownObject}, which keeps no fields. The
    * node itself round-trips, but the contents of {@code FinalFields} are dropped on serialization. This test pins
    * that lossy behaviour so that it is a documented limitation rather than a surprise.
    *
-   * <p>TODO: Once a dedicated model exists for {@code DirectoryNode}, update this test to assert a lossless round
+   * <p>TODO: Once a dedicated model exists for {@code FeeSettings}, update this test to assert a lossless round
    * trip (or point it at another type that still lacks a model). See
    * <a href="https://github.com/XRPLF/xrpl4j/issues/854">#854</a>.</p>
    */
@@ -875,10 +875,10 @@ class TransactionMetadataTest {
       "    {\n" +
       "      \"ModifiedNode\": {\n" +
       "        \"FinalFields\": {\n" +
-      "          \"Owner\": \"rB3JmRd5m292YjCsCr65tc8dwZz2WN7HQu\"\n" +
+      "          \"BaseFeeDrops\": \"10\"\n" +
       "        },\n" +
-      "        \"LedgerEntryType\": \"DirectoryNode\",\n" +
-      "        \"LedgerIndex\": \"D6C4EE995A40D6A22172016806CE813DE1578B11158B4EAA5115C563B4DC4B29\"\n" +
+      "        \"LedgerEntryType\": \"FeeSettings\",\n" +
+      "        \"LedgerIndex\": \"4BC50C9B0D8515D3EAAE1E74B29A95804346C491EE1A95BF25E4AAB854A6A651\"\n" +
       "      }\n" +
       "    }\n" +
       "  ],\n" +
@@ -888,17 +888,17 @@ class TransactionMetadataTest {
 
     TransactionMetadata transactionMetadata = objectMapper.readValue(json, TransactionMetadata.class);
     ModifiedNode<?> modifiedNode = (ModifiedNode<?>) transactionMetadata.affectedNodes().get(0);
-    assertThat(modifiedNode.ledgerEntryType()).isEqualTo(MetaLedgerEntryType.DIRECTORY_NODE);
+    assertThat(modifiedNode.ledgerEntryType()).isEqualTo(MetaLedgerEntryType.FEE_SETTINGS);
     assertThat(modifiedNode.finalFields().get()).isInstanceOf(MetaUnknownObject.class);
 
-    // The Owner field is lost because MetaUnknownObject has no properties.
+    // The BaseFeeDrops field is lost because MetaUnknownObject has no properties.
     String expectedLossyJson = "{\n" +
       "  \"AffectedNodes\": [\n" +
       "    {\n" +
       "      \"ModifiedNode\": {\n" +
       "        \"FinalFields\": {},\n" +
-      "        \"LedgerEntryType\": \"DirectoryNode\",\n" +
-      "        \"LedgerIndex\": \"D6C4EE995A40D6A22172016806CE813DE1578B11158B4EAA5115C563B4DC4B29\"\n" +
+      "        \"LedgerEntryType\": \"FeeSettings\",\n" +
+      "        \"LedgerIndex\": \"4BC50C9B0D8515D3EAAE1E74B29A95804346C491EE1A95BF25E4AAB854A6A651\"\n" +
       "      }\n" +
       "    }\n" +
       "  ],\n" +
@@ -1031,6 +1031,12 @@ class TransactionMetadataTest {
               assertThat(MetaLedgerEntryType.of(node.getValue().get("LedgerEntryType").asText()).ledgerObjectType())
                 .isAssignableFrom(finalFields.getClass());
             }
+          }
+
+          if (node.getValue().get("LedgerEntryType").asText().equals("DirectoryNode")) {
+            assertThat(objectMapper.readTree(
+              objectMapper.writeValueAsString(transactionMetadata.affectedNodes().get(i))
+            )).isEqualTo(meta.get("AffectedNodes").get(i));
           }
         }
       } catch (JsonProcessingException e) {

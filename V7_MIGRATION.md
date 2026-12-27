@@ -77,6 +77,8 @@ Version 7.0.0 introduces several breaking changes:
     marker now throw `IllegalArgumentException`.
 31. **`BinaryParser` no longer wraps `IllegalArgumentException`** — `readFieldValue` and `readType` let it propagate,
     so `XrplBinaryCodec.decode` reports invalid input with the original exception.
+32. **`DirectoryNode` metadata deserializes to `MetaDirectoryNodeObject`** — the fields of a `DirectoryNode` in
+    transaction metadata are no longer returned as `MetaUnknownObject`.
 
 v7.0.0 also adds support for closed-ended Vaults and the rest of Lending Protocol V1.1. Those are additions rather
 than breaking changes, and are described in
@@ -1349,6 +1351,31 @@ try {
   binaryCodec.decode(hex);
 } catch (IllegalArgumentException e) {
   // handle invalid input
+}
+```
+
+### 32. `DirectoryNode` metadata deserializes to `MetaDirectoryNodeObject`
+
+In v6.x.x, the fields of a `DirectoryNode` in transaction metadata deserialized to `MetaUnknownObject`, which has no
+accessors, so their values were lost. They now deserialize to `MetaDirectoryNodeObject`. This applies to
+`CreatedNode.newFields()` and to `finalFields()` and `previousFields()` on `ModifiedNode` and `DeletedNode`.
+
+Only code that treats these objects as `MetaUnknownObject` needs to change.
+
+**Migration:**
+
+```java
+// Before (v6.x.x): a DirectoryNode was an unknown object without fields
+if (createdNode.newFields() instanceof MetaUnknownObject) {
+  // DirectoryNode, or another type that xrpl4j does not model
+}
+
+// After (v7.0.0): its fields are available
+if (createdNode.newFields() instanceof MetaDirectoryNodeObject) {
+  MetaDirectoryNodeObject directory = (MetaDirectoryNodeObject) createdNode.newFields();
+  Optional<Address> owner = directory.owner();
+} else if (createdNode.newFields() instanceof MetaUnknownObject) {
+  // Another type that xrpl4j does not model
 }
 ```
 

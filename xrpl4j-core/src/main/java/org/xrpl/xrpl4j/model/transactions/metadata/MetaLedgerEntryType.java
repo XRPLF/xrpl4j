@@ -88,6 +88,8 @@ public interface MetaLedgerEntryType {
         return MetaCredentialObject.class;
       case "DepositPreauth":
         return MetaDepositPreAuthObject.class;
+      case "DirectoryNode":
+        return MetaDirectoryNodeObject.class;
       case "Escrow":
         return MetaEscrowObject.class;
       case "NFTokenOffer":

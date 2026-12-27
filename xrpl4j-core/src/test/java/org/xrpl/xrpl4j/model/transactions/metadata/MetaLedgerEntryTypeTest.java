@@ -46,7 +46,7 @@ class MetaLedgerEntryTypeTest extends AbstractJsonTest {
     assertThat(MetaLedgerEntryType.CHECK.ledgerObjectType()).isEqualTo(MetaCheckObject.class);
     assertThat(MetaLedgerEntryType.CREDENTIAL.ledgerObjectType()).isEqualTo(MetaCredentialObject.class);
     assertThat(MetaLedgerEntryType.DEPOSIT_PRE_AUTH.ledgerObjectType()).isEqualTo(MetaDepositPreAuthObject.class);
-    assertThat(MetaLedgerEntryType.DIRECTORY_NODE.ledgerObjectType()).isEqualTo(MetaUnknownObject.class);
+    assertThat(MetaLedgerEntryType.DIRECTORY_NODE.ledgerObjectType()).isEqualTo(MetaDirectoryNodeObject.class);
     assertThat(MetaLedgerEntryType.ESCROW.ledgerObjectType()).isEqualTo(MetaEscrowObject.class);
     assertThat(MetaLedgerEntryType.FEE_SETTINGS.ledgerObjectType()).isEqualTo(MetaUnknownObject.class);
     assertThat(MetaLedgerEntryType.LEDGER_HASHES.ledgerObjectType()).isEqualTo(MetaUnknownObject.class);

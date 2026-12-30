@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.common.annotations.Beta;
+import com.google.common.primitives.UnsignedInteger;
 import org.immutables.value.Value;
 import org.xrpl.xrpl4j.model.transactions.Address;
 import org.xrpl.xrpl4j.model.transactions.TradingFee;
@@ -39,12 +40,15 @@ public interface VoteEntry {
   Address account();
 
   /**
-   * The trading fee that the LP voted for.
+   * The trading fee that the LP voted for. xrpld omits this field when it is 0.
    *
-   * @return A {@link TradingFee}.
+   * @return A {@link TradingFee}, defaulting to 0.
    */
   @JsonProperty("TradingFee")
-  TradingFee tradingFee();
+  @Value.Default
+  default TradingFee tradingFee() {
+    return TradingFee.of(UnsignedInteger.ZERO);
+  }
 
   /**
    * The weight of the LP's vote.

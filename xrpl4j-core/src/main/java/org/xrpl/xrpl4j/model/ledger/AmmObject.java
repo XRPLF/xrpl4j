@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.google.common.annotations.Beta;
+import com.google.common.primitives.UnsignedInteger;
 import org.immutables.value.Value;
 import org.xrpl.xrpl4j.model.flags.Flags;
 import org.xrpl.xrpl4j.model.transactions.Address;
@@ -103,12 +104,15 @@ public interface AmmObject extends LedgerObject {
 
   /**
    * The percentage fee to be charged for trades against this AMM instance, in units of 1/10,000. The maximum value is
-   * 1000, for a 1% fee.
+   * 1000, for a 1% fee. xrpld omits this field when it is 0.
    *
-   * @return A {@link TradingFee}.
+   * @return A {@link TradingFee}, defaulting to 0.
    */
   @JsonProperty("TradingFee")
-  TradingFee tradingFee();
+  @Value.Default
+  default TradingFee tradingFee() {
+    return TradingFee.of(UnsignedInteger.ZERO);
+  }
 
   /**
    * A list of vote objects, representing votes on the pool's trading fee.

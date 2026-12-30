@@ -68,12 +68,15 @@ public interface AuctionSlot {
 
   /**
    * The trading fee to be charged to the auction owner. By default this is 0, meaning that the auction owner can trade
-   * at no fee instead of the standard fee for this AMM.
+   * at no fee instead of the standard fee for this AMM. xrpld omits this field when it is 0.
    *
-   * @return A {@link TradingFee}.
+   * @return A {@link TradingFee}, defaulting to 0.
    */
   @JsonProperty("DiscountedFee")
-  TradingFee discountedFee();
+  @Value.Default
+  default TradingFee discountedFee() {
+    return TradingFee.of(UnsignedInteger.ZERO);
+  }
 
   /**
    * The amount the auction owner paid to win this slot, in LP Tokens.

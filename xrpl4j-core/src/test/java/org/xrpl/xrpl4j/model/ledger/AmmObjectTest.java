@@ -123,4 +123,47 @@ class AmmObjectTest extends AbstractJsonTest {
 
     assertCanSerializeAndDeserialize(ammObject, json);
   }
+
+  @Test
+  void deserializeWithZeroFeesOmitted() throws JsonProcessingException {
+    // A mainnet AMM with no trading fee. xrpld leaves TradingFee and DiscountedFee out of the JSON when they are 0.
+    String json = "{" +
+      "\"Account\": \"rMwTXqXSo1CTogpQRcyoEk8zun3U7raFpV\"," +
+      "\"Asset\": {\"currency\": \"XRP\"}," +
+      "\"Asset2\": {\"currency\": \"LUC\", \"issuer\": \"rw9RCcXikJoZ2y73GH2pfyfmpRHhGiroZH\"}," +
+      "\"AuctionSlot\": {" +
+      "  \"Account\": \"rB1ZpZh5isxTK9BoVUZmnzqFxiJQCNbZPE\"," +
+      "  \"Expiration\": 811509620," +
+      "  \"Price\": {" +
+      "    \"currency\": \"038659728326A8EE0A3FBAF1A91BFB3AFF5B0070\"," +
+      "    \"issuer\": \"rMwTXqXSo1CTogpQRcyoEk8zun3U7raFpV\"," +
+      "    \"value\": \"0\"" +
+      "  }" +
+      "}," +
+      "\"Flags\": 0," +
+      "\"LPTokenBalance\": {" +
+      "  \"currency\": \"038659728326A8EE0A3FBAF1A91BFB3AFF5B0070\"," +
+      "  \"issuer\": \"rMwTXqXSo1CTogpQRcyoEk8zun3U7raFpV\"," +
+      "  \"value\": \"500379.8557096395\"" +
+      "}," +
+      "\"LedgerEntryType\": \"AMM\"," +
+      "\"OwnerNode\": \"0\"," +
+      "\"VoteSlots\": [" +
+      "  {\"VoteEntry\": {\"Account\": \"rB1ZpZh5isxTK9BoVUZmnzqFxiJQCNbZPE\", \"VoteWeight\": 100000}}," +
+      "  {\"VoteEntry\": {" +
+      "    \"Account\": \"rhaAaAaaSDNiZpvUPQN5H5aP6kpZ2brare\", \"TradingFee\": 1000, \"VoteWeight\": 0" +
+      "  }}" +
+      "]," +
+      "\"index\": \"00056FC1FD0557C40F669D0ADAE7721CB721A2AB74FBD1D3C53C9C828D18AD79\"" +
+      "}";
+
+    AmmObject ammObject = objectMapper.readValue(json, AmmObject.class);
+
+    TradingFee zero = TradingFee.of(UnsignedInteger.ZERO);
+    assertThat(ammObject.tradingFee()).isEqualTo(zero);
+    assertThat(ammObject.auctionSlot().get().discountedFee()).isEqualTo(zero);
+    assertThat(ammObject.voteSlotsUnwrapped().get(0).tradingFee()).isEqualTo(zero);
+    assertThat(ammObject.voteSlotsUnwrapped().get(1).tradingFee())
+      .isEqualTo(TradingFee.of(UnsignedInteger.valueOf(1000)));
+  }
 }

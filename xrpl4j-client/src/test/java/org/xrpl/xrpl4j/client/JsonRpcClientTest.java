@@ -19,7 +19,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.xrpl.xrpl4j.model.client.XrplMethods;
 import org.xrpl.xrpl4j.model.client.XrplResult;
+import org.xrpl.xrpl4j.model.client.accounts.AccountNftsRequestParams;
+import org.xrpl.xrpl4j.model.client.accounts.AccountNftsResult;
+import org.xrpl.xrpl4j.model.transactions.Address;
+import org.xrpl.xrpl4j.model.transactions.Marker;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -236,6 +241,40 @@ class JsonRpcClientTest {
     assertThat(error.getMessage()).doesNotContain("Response did not contain a 'result' field");
   }
 
+  @Test
+  void testSendAddsAccountOmittedFromPagedAccountNftsResult() throws JsonRpcClientErrorException, IOException {
+    // The fields xrpld returns for an account_nfts page that has a `marker`.
+    AccountNftsResult result = sendAccountNfts(
+      Address.of("rf7Db55CXcWgqmHnb1Pjx1WVGNCqMNsyZ"),
+      "{\"result\":{\"account_nfts\":[],\"ledger_current_index\":1,\"limit\":20," +
+        "\"marker\":\"abc\",\"status\":\"success\",\"validated\":false}}"
+    );
+
+    assertThat(result.account()).isEqualTo(Address.of("rf7Db55CXcWgqmHnb1Pjx1WVGNCqMNsyZ"));
+    assertThat(result.marker().get()).isEqualTo(Marker.of("abc"));
+  }
+
+  @Test
+  void testSendKeepsAccountReturnedInAccountNftsResult() throws JsonRpcClientErrorException, IOException {
+    AccountNftsResult result = sendAccountNfts(
+      Address.of("rf7Db55CXcWgqmHnb1Pjx1WVGNCqMNsyZ"),
+      "{\"result\":{\"account\":\"rJZxe76FDKbBP4K4997bqZRLnLdZYWtnTb\",\"account_nfts\":[]," +
+        "\"status\":\"success\"}}"
+    );
+
+    assertThat(result.account()).isEqualTo(Address.of("rJZxe76FDKbBP4K4997bqZRLnLdZYWtnTb"));
+  }
+
+  @Test
+  void testSendDoesNotAddAccountToAccountNftsResultWithoutMarker() {
+    JsonRpcClientErrorException error = assertThrows(JsonRpcClientErrorException.class, () -> sendAccountNfts(
+      Address.of("rf7Db55CXcWgqmHnb1Pjx1WVGNCqMNsyZ"),
+      "{\"result\":{\"account_nfts\":[],\"status\":\"success\"}}"
+    ));
+
+    assertThat(error.getMessage()).contains("[account]");
+  }
+
   //////////////////
   // construct()
   //////////////////
@@ -273,6 +312,17 @@ class JsonRpcClientTest {
   //////////////////
   // Private Helpers
   //////////////////
+
+  private AccountNftsResult sendAccountNfts(Address account, String responseJson)
+    throws JsonRpcClientErrorException, IOException {
+    JsonNode response = JsonRpcClient.objectMapper.readTree(responseJson);
+    JsonRpcClient client = rpcRequest -> response;
+    JsonRpcRequest request = JsonRpcRequest.builder()
+      .method(XrplMethods.ACCOUNT_NFTS)
+      .addParams(AccountNftsRequestParams.builder().account(account).build())
+      .build();
+    return client.send(request, AccountNftsResult.class);
+  }
 
   private void hasError(boolean hasError) {
     when(jsonResultNodeMock.has(JsonRpcClient.ERROR)).thenReturn(hasError);

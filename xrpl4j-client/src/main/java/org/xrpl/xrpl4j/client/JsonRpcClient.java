@@ -24,6 +24,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.annotations.Beta;
 import com.google.common.collect.Iterators;
 import feign.Client;
@@ -37,7 +38,9 @@ import feign.optionals.OptionalDecoder;
 import okhttp3.HttpUrl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.xrpl.xrpl4j.model.client.XrplMethods;
 import org.xrpl.xrpl4j.model.client.XrplResult;
+import org.xrpl.xrpl4j.model.client.accounts.AccountNftsRequestParams;
 import org.xrpl.xrpl4j.model.jackson.ObjectMapperFactory;
 
 import java.time.Duration;
@@ -185,6 +188,13 @@ public interface JsonRpcClient {
   ) throws JsonRpcClientErrorException {
     JsonNode response = postRpcRequest(request);
     JsonNode result = getResultSafe(response);
+    // xrpld omits `account` from an account_nfts page that has a `marker`, so copy it from the request.
+    if (XrplMethods.ACCOUNT_NFTS.equals(request.method()) && result.has("marker") && !result.has("account")) {
+      request.params().stream()
+        .filter(AccountNftsRequestParams.class::isInstance)
+        .map(AccountNftsRequestParams.class::cast)
+        .forEach(params -> ((ObjectNode) result).put("account", params.account().value()));
+    }
     try {
       return objectMapper.readValue(result.toString(), resultType);
     } catch (JsonProcessingException e) {

@@ -428,7 +428,7 @@
         <plugin>
           <artifactId>maven-checkstyle-plugin</artifactId>
           <!-- Lock down plugin version for build reproducibility -->
-          <version>3.3.0</version>
+          <version>3.6.0</version>
           <inherited>true</inherited>
           <configuration>
             <inputEncoding>UTF-8</inputEncoding>
